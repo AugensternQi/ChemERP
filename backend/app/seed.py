@@ -103,7 +103,7 @@ def seed():
         p = Product(tenant_id=t.id, code=code, name=name, alias=alias or None, cas_no=cas, category_id=cats[ci].id,
                     brand=brand, grade=grade, spec=spec or None, purity=purity or None, base_unit=unit,
                     package_unit=pu, package_size=Decimal(ps), purchase_price=Decimal(buy), sale_price=Decimal(sell),
-                    min_stock=Decimal(mn), is_hazardous=hz, shelf_life_days=730)
+                    min_stock=Decimal(mn) / 4, is_hazardous=hz, shelf_life_days=730)
         db.add(p)
         prods.append(p)
     sups = []
@@ -135,17 +135,18 @@ def seed():
     # opening stock for a subset of products
     adjustment.create_adjustment(admin, AdjustmentIn(warehouse_id=whs[0].id, biz_date=start, reason="opening",
                                                      remark="期初库存导入", lines=[
-        {"product_id": p.id, "batch_no": f"QC{start:%Y%m}-{i:02d}", "qty": D(rnd.choice([800, 1200, 2000, 3000])),
-         "unit_cost": p.purchase_price} for i, p in enumerate(prods[:14])]), None)
+        {"product_id": p.id, "batch_no": f"QC{start:%Y%m}-{i:02d}", "qty": D(rnd.choice([4000, 6000, 8000, 10000])),
+         "unit_cost": p.purchase_price} for i, p in enumerate(prods[:18])]), None)
     db.commit()
 
     sup_of = {"北辰石化": 0, "海川化工": 1, "江南化学": 2, "东岳盐化": 3, "西岭化工": 4, "南岳钛业": 5, "南岳硅材": 5}
     # purchases
     for k in range(14):
         d = start + timedelta(days=3 + k * 5)
+        d = min(d, today - timedelta(days=2))
         p_list = rnd.sample(prods, rnd.randint(1, 3))
         sup = sups[sup_of[p_list[0].brand]]
-        lines = [OrderLineIn(product_id=p.id, qty=D(rnd.choice([1000, 2000, 3000, 5000])),
+        lines = [OrderLineIn(product_id=p.id, qty=D(rnd.choice([3000, 5000, 8000, 10000])),
                              unit_price=(p.purchase_price * D(rnd.choice(["0.97", "1.00", "1.02", "1.04"]))).quantize(D("0.01")))
                  for p in p_list]
         po, _ = purchase.create_order(as_user("buyer"), PurchaseOrderIn(supplier_id=sup.id, order_date=d, lines=lines,
@@ -176,19 +177,17 @@ def seed():
     # sales
     shipped_orders = []
     for k in range(30):
-        d = start + timedelta(days=10 + k * 2)
-        if d > today:
-            d = today
+        d = today - timedelta(days=(29 - k) * 2)
         cust = custs[k % len(custs)]
         p_list = rnd.sample(prods[:16], rnd.randint(1, 3))
-        lines = [OrderLineIn(product_id=p.id, qty=D(rnd.choice([100, 200, 300, 500, 800])),
+        lines = [OrderLineIn(product_id=p.id, qty=D(rnd.choice([200, 500, 1000, 1500])),
                              unit_price=(p.sale_price * D(rnd.choice(["0.96", "1.00", "1.03", "1.05"]))).quantize(D("0.01")))
                  for p in p_list]
         seller = "sales1" if cust.salesperson_id == users["sales1"].id else "sales2"
         so, _ = sales.create_order(as_user(seller), SalesOrderIn(customer_id=cust.id, order_date=d, lines=lines,
                                                                  delivery_date=d + timedelta(days=3)), None)
         db.commit()
-        if k >= 28:
+        if k in (27, 29):
             continue  # drafts awaiting approval
         try:
             sales.transition(as_user("boss"), so.id, "approve")
@@ -196,9 +195,9 @@ def seed():
         except Exception:
             db.rollback()
             continue
-        if k >= 25:
+        if k in (20, 25, 28):
             continue  # approved, waiting for shipment
-        partial = k in (6, 15, 21)
+        partial = k in (6, 15, 22)
         try:
             sh, _ = sales.ship(as_user("wh"), so.id, ShipmentIn(
                 warehouse_id=whs[0].id, biz_date=min(d + timedelta(days=1), today), carrier="示例物流", vehicle_no="苏E·D" + str(rnd.randint(10000, 99999)),

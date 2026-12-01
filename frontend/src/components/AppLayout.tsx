@@ -1,0 +1,135 @@
+import {
+  AppstoreOutlined, AuditOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
+  MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, SettingOutlined, ShoppingCartOutlined, ShopOutlined, UserOutlined,
+} from '@ant-design/icons'
+import { AutoComplete, Avatar, Dropdown, Input, Layout, Menu, Skeleton, Space, Tag } from 'antd'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { http } from '../api/client'
+import { useAuth, useCan, useUi } from '../store/auth'
+import { ROLE_COLORS } from '../utils/labels'
+import { Logo } from './Logo'
+
+const { Sider, Header, Content } = Layout
+
+interface Item { key: string; label: string; perm?: string; icon?: React.ReactNode; children?: Item[] }
+
+const MENU: Item[] = [
+  { key: '/', label: '工作台', icon: <DashboardOutlined />, perm: 'dashboard:view' },
+  { key: 'sales', label: '销售管理', icon: <ShopOutlined />, perm: 'sales:read', children: [
+    { key: '/sales/orders', label: '销售订单' }, { key: '/sales/shipments', label: '销售出库单' },
+    { key: '/sales/returns', label: '销售退货单' }] },
+  { key: 'purchase', label: '采购管理', icon: <ShoppingCartOutlined />, perm: 'purchase:read', children: [
+    { key: '/purchase/orders', label: '采购订单' }, { key: '/purchase/receipts', label: '采购入库单' },
+    { key: '/purchase/returns', label: '采购退货单' }] },
+  { key: 'inventory', label: '库存管理', icon: <DatabaseOutlined />, perm: 'inventory:read', children: [
+    { key: '/inventory', label: '库存查询' }, { key: '/inventory/movements', label: '库存流水' },
+    { key: '/inventory/adjustments', label: '库存调整' }] },
+  { key: 'finance', label: '财务结算', icon: <BankOutlined />, perm: 'finance:read', children: [
+    { key: '/finance/receivables', label: '应收账款' }, { key: '/finance/payables', label: '应付账款' },
+    { key: '/finance/receipts', label: '收款单' }, { key: '/finance/payments', label: '付款单' },
+    { key: '/finance/aging', label: '应收账龄' }] },
+  { key: 'master', label: '基础资料', icon: <AppstoreOutlined />, perm: 'master:read', children: [
+    { key: '/products', label: '商品' }, { key: '/customers', label: '客户' }, { key: '/suppliers', label: '供应商' },
+    { key: '/warehouses', label: '仓库' }, { key: '/accounts', label: '资金账户' }] },
+  { key: 'system', label: '系统管理', icon: <SettingOutlined />, children: [
+    { key: '/system/users', label: '用户与权限', perm: 'user:manage' }, { key: '/system/audit', label: '操作日志', perm: 'audit:view' },
+    { key: '/system/settings', label: '系统参数', perm: 'user:manage' }] },
+]
+
+const TYPE_LABEL: Record<string, string> = { product: '商品', customer: '客户', supplier: '供应商', sales_order: '销售单', purchase_order: '采购单' }
+const TYPE_PATH: Record<string, (id: number) => string> = {
+  product: (id) => `/products?id=${id}`, customer: (id) => `/customers?id=${id}`, supplier: (id) => `/suppliers?id=${id}`,
+  sales_order: (id) => `/sales/orders/${id}`, purchase_order: (id) => `/purchase/orders/${id}`,
+}
+
+function GlobalSearch() {
+  const nav = useNavigate()
+  const [opts, setOpts] = useState<any[]>([])
+  const [val, setVal] = useState('')
+  const ref = useRef<any>(null)
+  const timer = useRef<any>(null)
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ref.current?.focus() }
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [])
+  const search = (q: string) => {
+    clearTimeout(timer.current)
+    if (!q.trim()) return setOpts([])
+    timer.current = setTimeout(async () => {
+      const { data } = await http.get('/search', { params: { q } })
+      setOpts(data.items.map((it: any) => ({
+        value: `${it.type}:${it.id}`,
+        label: (<div className="search-opt"><Tag variant="filled">{TYPE_LABEL[it.type]}</Tag><b>{it.title}</b><span className="muted small"> {it.sub}</span></div>),
+      })))
+    }, 200)
+  }
+  return (
+    <AutoComplete value={val} options={opts} style={{ width: 360 }} onSearch={(v) => { setVal(v); search(v) }}
+      onSelect={(v: string) => { const [t, id] = v.split(':'); setVal(''); setOpts([]); nav(TYPE_PATH[t](Number(id))) }}>
+      <Input ref={ref} prefix={<SearchOutlined className="muted" />} placeholder="搜索商品、CAS号、客户、供应商、单号" suffix={<kbd className="kbd">⌘K</kbd>} allowClear />
+    </AutoComplete>
+  )
+}
+
+export default function AppLayout() {
+  const { collapsed, toggle } = useUi()
+  const user = useAuth((s) => s.user)!
+  const logout = useAuth((s) => s.logout)
+  const can = useCan()
+  const nav = useNavigate()
+  const loc = useLocation()
+
+  const items = useMemo(() => {
+    const f = (list: Item[]): any[] => list
+      .filter((i) => !i.perm || can(i.perm))
+      .map((i) => (i.children ? { ...i, children: f(i.children) } : i))
+      .filter((i) => !i.children || i.children.length)
+      .map(({ perm, ...rest }) => rest)
+    return f(MENU)
+  }, [user])
+
+  const selected = useMemo(() => {
+    const all = MENU.flatMap((m) => (m.children ? m.children : [m])).map((m) => m.key)
+    return all.filter((k) => k === loc.pathname || (k !== '/' && loc.pathname.startsWith(k + '/'))).sort((a, b) => b.length - a.length).slice(0, 1)
+  }, [loc.pathname])
+  const openKey = MENU.find((m) => m.children?.some((c) => selected.includes(c.key)))?.key
+
+  return (
+    <Layout className="app-layout">
+      <Sider collapsible collapsed={collapsed} trigger={null} width={216} collapsedWidth={64} className="app-sider">
+        <Logo collapsed={collapsed} />
+        <Menu theme="dark" mode="inline" items={items} selectedKeys={selected} defaultOpenKeys={openKey ? [openKey] : []}
+          onClick={(e) => nav(e.key)} />
+      </Sider>
+      <Layout>
+        <Header className="app-header">
+          <Space size={16}>
+            <span className="icon-btn" onClick={toggle}>{collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}</span>
+            <GlobalSearch />
+          </Space>
+          <Space size={16}>
+            <span className="tenant-name">{user.tenant.name}</span>
+            <Dropdown menu={{ items: [
+              { key: 'role', label: <span>角色：<Tag color={ROLE_COLORS[user.role]}>{user.role_label}</Tag></span>, disabled: true },
+              { type: 'divider' },
+              { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { logout(); nav('/login') } },
+            ] }}>
+              <Space className="user-chip">
+                <Avatar size={28} icon={<UserOutlined />} style={{ background: '#0b6e75' }} />
+                <span>{user.display_name}</span>
+              </Space>
+            </Dropdown>
+          </Space>
+        </Header>
+        <Content className="app-content">
+          <Suspense fallback={<Skeleton active />}><Outlet /></Suspense>
+        </Content>
+      </Layout>
+    </Layout>
+  )
+}
+export { AuditOutlined }

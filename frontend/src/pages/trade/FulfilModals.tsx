@@ -1,0 +1,163 @@
+import { Alert, DatePicker, Form, Input, Modal, Select, Table, message, Row, Col } from 'antd'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { http, newIdemKey, notifyError } from '../../api/client'
+import { EntitySelect } from '../../components/EntitySelect'
+import { Qty, packageHint } from '../../components/common'
+import { cmp, fmtQty, sub } from '../../utils/decimal'
+import { bizToday, dayjs, toApiDate } from '../../utils/date'
+import type { Kind } from './OrderForm'
+
+const decOk = (v: string) => v === '' || /^\d+(\.\d{1,4})?$/.test(v)
+
+function BatchSelect({ productId, warehouseId, value, onChange }: { productId: number; warehouseId?: number; value?: string; onChange: (v?: string) => void }) {
+  const { data } = useQuery({
+    queryKey: ['/inventory/balances', productId, warehouseId], enabled: !!warehouseId,
+    queryFn: async () => (await http.get('/inventory/balances', { params: { product_id: productId, warehouse_id: warehouseId, page_size: 100 } })).data,
+  })
+  const total = (data?.items ?? []).reduce((s: number, b: any) => s + Number(b.qty), 0)
+  return (
+    <Select style={{ width: 210 }} value={value ?? ''} onChange={(v) => onChange(v || undefined)}
+      options={[{ value: '', label: `自动（先进先出）· 可用 ${fmtQty(String(total))}` },
+        ...(data?.items ?? []).map((b: any) => ({ value: b.batch_no, label: `${b.batch_no || '(无批号)'} · ${fmtQty(b.qty)}` }))]} />
+  )
+}
+
+/** Receive (purchase) or ship (sales) goods against an approved order. Posts inventory + AR/AP. */
+export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order: any; open: boolean; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [form] = Form.useForm()
+  const [rows, setRows] = useState<any[]>([])
+  const [saving, setSaving] = useState(false)
+  const key = useRef(newIdemKey())
+  const wh = Form.useWatch('warehouse_id', form)
+  const doneField = kind === 'sales' ? 'shipped_qty' : 'received_qty'
+  const { data: whs } = useQuery({ queryKey: ['/warehouses', 'active'], queryFn: async () => (await http.get('/warehouses', { params: { active: true } })).data })
+
+  useEffect(() => {
+    if (!open) return
+    key.current = newIdemKey()
+    form.resetFields()
+    form.setFieldsValue({ biz_date: bizToday(), delivery_address: order.delivery_address })
+    setRows(order.lines.map((l: any) => {
+      const remain = sub(l.qty, l[doneField])
+      return { ...l, remain, input: cmp(remain, 0) > 0 ? fmtQty(remain).replace(/,/g, '') : '', batch_no: undefined }
+    }))
+  }, [open])
+  useEffect(() => { if (open && whs?.items?.length && !form.getFieldValue('warehouse_id')) form.setFieldValue('warehouse_id', whs.items[0].id) }, [open, whs])
+
+  const submit = async () => {
+    const v = await form.validateFields()
+    const lines = rows.filter((r) => r.input && cmp(r.input, 0) > 0)
+    if (!lines.length) return message.error('请填写本次数量')
+    if (lines.some((r) => !decOk(r.input))) return message.error('数量格式不正确')
+    if (kind === 'purchase' && lines.some((r) => !r.batch_no)) {
+      const ok = await new Promise((res) => Modal.confirm({ title: '部分明细未填写批号', content: '化工品建议按批号入库以便追溯，是否继续？', onOk: () => res(true), onCancel: () => res(false) }))
+      if (!ok) return
+    }
+    setSaving(true)
+    try {
+      const body = { ...v, biz_date: toApiDate(v.biz_date), lines: lines.map((r) => ({ order_line_id: r.id, qty: r.input, batch_no: r.batch_no })) }
+      const url = kind === 'sales' ? `/sales-orders/${order.id}/shipments` : `/purchase-orders/${order.id}/receipts`
+      const { data } = await http.post(url, body, { headers: { 'Idempotency-Key': key.current } })
+      message.success(`${kind === 'sales' ? '出库' : '入库'}成功：${data.doc_no}`)
+      qc.invalidateQueries()
+      onClose()
+    } catch (e) { notifyError(e) } finally { setSaving(false) }
+  }
+
+  return (
+    <Modal open={open} onCancel={onClose} onOk={submit} confirmLoading={saving} width={1000} destroyOnHidden
+      title={kind === 'sales' ? `销售出库 · ${order.doc_no}` : `采购入库 · ${order.doc_no}`} okText={kind === 'sales' ? '确认出库' : '确认入库'}>
+      <Alert type="info" showIcon style={{ marginBottom: 12 }} title={kind === 'sales'
+        ? '确认后立即扣减库存并生成应收账款。按实际发货数量填写（允许小幅超出订单数量）。'
+        : '确认后立即增加库存并生成应付账款。按实际到货（过磅）数量填写。'} />
+      <Form form={form} layout="vertical">
+        <Row gutter={12}>
+          <Col span={8}><Form.Item name="warehouse_id" label="仓库" rules={[{ required: true }]}><EntitySelect kind="warehouses" /></Form.Item></Col>
+          <Col span={6}><Form.Item name="biz_date" label="业务日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
+          {kind === 'sales' && <>
+            <Col span={10}><Form.Item name="delivery_address" label="收货地址"><Input /></Form.Item></Col>
+            <Col span={8}><Form.Item name="carrier" label="承运商"><Input /></Form.Item></Col>
+            <Col span={6}><Form.Item name="vehicle_no" label="车牌号"><Input /></Form.Item></Col>
+            <Col span={4}><Form.Item name="driver" label="司机"><Input /></Form.Item></Col>
+          </>}
+          <Col span={kind === 'sales' ? 6 : 10}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
+        </Row>
+      </Form>
+      <Table<any> size="small" rowKey="id" dataSource={rows} pagination={false}
+        columns={[
+          { title: '商品', render: (_, r) => <div><b>{r.product_name}</b><div className="muted small">{r.product_code} {r.spec}</div></div> },
+          { title: '订单数量', render: (_, r) => <Qty v={r.qty} unit={r.unit} /> },
+          { title: kind === 'sales' ? '已出库' : '已入库', render: (_, r) => <Qty v={r[doneField]} /> },
+          { title: '未完成', render: (_, r) => <Qty v={cmp(r.remain, 0) > 0 ? r.remain : '0'} /> },
+          { title: '本次数量', width: 150, render: (_, r) => (
+            <div>
+              <Input size="small" value={r.input} status={!decOk(r.input) ? 'error' : undefined}
+                onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, input: e.target.value.trim() } : x)))} />
+              <div className="muted small">{packageHint(r.input, r.package_size, r.package_unit)}</div>
+            </div>) },
+          { title: '批号', width: 230, render: (_, r) => kind === 'purchase'
+            ? <Input size="small" placeholder="供应商批号/入库批号" value={r.batch_no} onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: e.target.value.trim() || undefined } : x)))} />
+            : <BatchSelect productId={r.product_id} warehouseId={wh} value={r.batch_no} onChange={(b) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: b } : x)))} /> },
+        ]} />
+    </Modal>
+  )
+}
+
+/** Return goods against a posted receipt (purchase return) or shipment (sales return). */
+export function ReturnModal({ kind, doc, open, onClose }: { kind: Kind; doc: any; open: boolean; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [rows, setRows] = useState<any[]>([])
+  const [reason, setReason] = useState('')
+  const [date, setDate] = useState(bizToday())
+  const [saving, setSaving] = useState(false)
+  const key = useRef(newIdemKey())
+  useEffect(() => {
+    if (!open || !doc) return
+    key.current = newIdemKey()
+    setReason('')
+    setRows(doc.lines.map((l: any) => ({ ...l, returnable: sub(l.qty, l.returned_qty), input: '' })))
+  }, [open])
+
+  const submit = async () => {
+    const lines = rows.filter((r) => r.input && cmp(r.input, 0) > 0)
+    if (!lines.length) return message.error('请填写退货数量')
+    if (lines.some((r) => !decOk(r.input) || cmp(r.input, r.returnable) > 0)) return message.error('退货数量无效或超过可退数量')
+    setSaving(true)
+    try {
+      const url = kind === 'sales' ? `/sales-shipments/${doc.id}/returns` : `/purchase-receipts/${doc.id}/returns`
+      const { data } = await http.post(url, { reason, biz_date: toApiDate(date), lines: lines.map((r) => ({ source_line_id: r.id, qty: r.input })) },
+        { headers: { 'Idempotency-Key': key.current } })
+      message.success(`退货成功：${data.doc_no}`)
+      qc.invalidateQueries()
+      onClose()
+    } catch (e) { notifyError(e) } finally { setSaving(false) }
+  }
+
+  if (!doc) return null
+  return (
+    <Modal open={open} onCancel={onClose} onOk={submit} confirmLoading={saving} width={820} destroyOnHidden okButtonProps={{ danger: true }}
+      title={`${kind === 'sales' ? '销售退货' : '采购退货'} · 原单 ${doc.doc_no}`} okText="确认退货">
+      <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={kind === 'sales'
+        ? '退货商品按原出库批次与成本退回原仓库，并冲减客户应收。'
+        : '退货商品从原入库批次出库，并冲减供应商应付。'} />
+      <Row gutter={12} style={{ marginBottom: 12 }}>
+        <Col span={8}><DatePicker value={date} onChange={(d) => d && setDate(d)} style={{ width: '100%' }} /></Col>
+        <Col span={16}><Input placeholder="退货原因（如：含量不达标、包装破损）" value={reason} onChange={(e) => setReason(e.target.value)} /></Col>
+      </Row>
+      <Table<any> size="small" rowKey="id" dataSource={rows} pagination={false}
+        columns={[
+          { title: '商品', render: (_, r) => <b>{r.product_name}</b> },
+          { title: '批号', dataIndex: 'batch_no', render: (v) => v || <span className="muted">-</span> },
+          { title: '原数量', render: (_, r) => <Qty v={r.qty} unit={r.unit} /> },
+          { title: '已退', render: (_, r) => <Qty v={r.returned_qty} /> },
+          { title: '可退', render: (_, r) => <Qty v={r.returnable} /> },
+          { title: '本次退货', width: 140, render: (_, r) => (
+            <Input size="small" value={r.input} disabled={cmp(r.returnable, 0) <= 0}
+              status={r.input && (!decOk(r.input) || cmp(r.input, r.returnable) > 0) ? 'error' : undefined}
+              onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, input: e.target.value.trim() } : x)))} />) },
+        ]} />
+    </Modal>
+  )
+}

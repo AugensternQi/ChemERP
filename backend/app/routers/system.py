@@ -68,6 +68,7 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
         return Decimal(s[0]) - Decimal(r[0]), Decimal(s[1]) - Decimal(r[1])
 
     rev_m, cost_m = sales_between(month_start, today)
+    rev_30, cost_30 = sales_between(today - timedelta(days=29), today)
 
     def balance(kind):
         items = db.execute(select(func.coalesce(func.sum(OpenItem.amount), 0))
@@ -136,10 +137,10 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
     if ctx.can("audit:view"):
         acts = [row(a) for a in db.execute(select(AuditLog).where(AuditLog.tenant_id == tid)
                                            .order_by(AuditLog.id.desc()).limit(10)).scalars()]
-    kpi = {"sales_month": ser(money(rev_m)), "pending_sales_orders": so_pending, "draft_sales_orders": so_draft,
+    kpi = {"sales_month": ser(money(rev_m)), "sales_30d": ser(money(rev_30)), "pending_sales_orders": so_pending, "draft_sales_orders": so_draft,
            "pending_purchase_orders": po_pending}
     if show_cost:
-        kpi.update({"gross_profit_month": ser(money(rev_m - cost_m)),
+        kpi.update({"gross_profit_month": ser(money(rev_m - cost_m)), "gross_profit_30d": ser(money(rev_30 - cost_30)),
                     "gross_margin_month": ser(round((rev_m - cost_m) / rev_m, 4)) if rev_m else None,
                     "inventory_value": ser(money(inv_value))})
     if show_fin:

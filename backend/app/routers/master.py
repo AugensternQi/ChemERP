@@ -162,9 +162,11 @@ make_crud("/suppliers", Supplier, SupplierIn, "供应商", "supplier:write",
           export_cols=[("code", "供应商编码"), ("name", "供应商名称"), ("contact_name", "联系人"), ("phone", "电话"),
                        ("address", "地址"), ("payment_terms_days", "账期(天)"), ("license_no", "许可证号"),
                        ("license_expiry", "许可证到期"), ("payable", "应付余额")])
-make_crud("/warehouses", Warehouse, WarehouseIn, "仓库", "warehouse:write", [Warehouse.code, Warehouse.name])
+make_crud("/warehouses", Warehouse, WarehouseIn, "仓库", "warehouse:write", [Warehouse.code, Warehouse.name],
+          default_sort=[Warehouse.code, Warehouse.id])
 make_crud("/finance-accounts", FinanceAccount, FinanceAccountIn, "资金账户", "account:write",
-          [FinanceAccount.name, FinanceAccount.account_no], enrich=_enrich_accounts)
+          [FinanceAccount.name, FinanceAccount.account_no], enrich=_enrich_accounts,
+          default_sort=[FinanceAccount.id])
 
 
 # --- product import ----------------------------------------------------------------------
