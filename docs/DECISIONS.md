@@ -53,6 +53,16 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   fapiao may differ by cents). Invoice numbers are unique per tenant (out) or per supplier (in) among non-voided records.
   Invoicing does not change AR/AP balances; it tracks 已开票/未开票. Integration with the national e-invoice platform,
   invoice verification (查验) and input-VAT certification (勾选认证) are out of scope until requested.
+- **D-12 Decided — Opening AR/AP are ordinary open items.** Each imported row (one original document from the old system,
+  or one "期初余额" line per party) becomes an `opening_balances` row plus an open item with source_type `opening`, so it is
+  paid, allocated, aged, invoiced and shown on statements like any receivable/payable. Imports are all-or-nothing with a
+  dry-run preview; the same (party, 原单号) cannot be imported twice while valid. Corrections: void (a reversing
+  `opening_void` item fully offset against the original, only while the original has no settlement/invoice), then re-import.
+- **Provisional — Opening conventions:** negative amount = carried-over advance (预收/预付), offset automatically against the
+  party's open items (and later via “冲抵贷项”); blank due date = document date + party terms; blank 已开票金额 = not yet
+  invoiced (so it counts in 应开未开). Document dates cannot be in the future. Auto-creating missing parties during import
+  requires customer/supplier write permission. Permission `finance:opening`: admin, 总经理, 财务.
+- Opening stock already exists as inventory adjustments with reason “期初库存”; there is no separate Excel import for it yet.
 
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.

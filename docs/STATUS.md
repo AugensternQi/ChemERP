@@ -1,4 +1,4 @@
-# Status — V0.1 + payment void & invoices (2026-12-01)
+# Status — V0.1 + payment void, invoices, opening balances (2026-12-01)
 
 ## Working & tested
 | Area | Evidence |
@@ -17,9 +17,10 @@
 | Ledger invariants (balances = Σ movements, settled = Σ allocations, AR/AP identity, fulfilment counters) | `tests/helpers.check_invariants`, run in most tests |
 | Payment void: allocations reversed, balances/account/dashboard/order restored, statement reversal line, re-payment, return credits untouched, permissions, isolation | `tests/test_void_invoice.py` (4 tests), Playwright workflow |
 | Invoices: partial/full, tax split, duplicate number, over-invoicing, red-letter for returns, no blue/red mixing, wrong party, idempotency, void & re-register, permissions, isolation | `tests/test_void_invoice.py` (3 tests), Playwright workflow |
+| Opening AR/AP: dry run, posting, advances offset, aging/statement/payment, all-or-nothing validation, duplicates & idempotency, auto-create parties, Excel import (row numbers, float cells, blank rows, bad header), void & re-import, apply-credits, permissions, isolation | `tests/test_opening.py` (8 tests), `frontend/e2e/opening.spec.ts` |
 | Frontend exact decimal arithmetic | `frontend/src/utils/decimal.test.ts` |
 
-Latest results: backend `pytest` 26 passed; frontend Vitest 5 passed; Playwright 2 passed (local Chrome, against seeded dev DB);
+Latest results: backend `pytest` 34 passed; frontend Vitest 5 passed; Playwright 3 passed (local Chrome, against seeded dev DB);
 `npm run build` OK; `alembic check` reports models and migrations in sync. All 23 UI routes were loaded in a browser with data.
 
 ## Not verified
@@ -39,12 +40,14 @@ Latest results: backend `pytest` 26 passed; frontend Vitest 5 passed; Playwright
 - Order and payment dates default to today in Asia/Shanghai; the backend also uses Asia/Shanghai for "today".
 - Console noise: AntD static `message` theme warning; React 19 `element.ref` warning from a dependency.
 - Main JS chunk ~940 KB (AntD); routes are lazy-loaded.
-- E2E tests create records in the demo tenant on each run and require running servers; not in CI yet.
+- E2E tests create records in the demo tenant on each run and require running servers; not in CI yet. The opening
+  import E2E builds .xlsx files with the backend venv's Python (`CHEMERP_PYTHON` to override).
+- Unused credits (returns, advances) are offset when created; credits that predate later shipments need “冲抵贷项”.
 
 ## Next priorities
 1. Customer validation session: confirm provisional rules in DECISIONS.md (costing method, tax-inclusive pricing, tolerance,
    roles, credit policy).
-2. Opening AR/AP balances import; bank transfers & expenses.
+2. Customer/supplier/opening-stock Excel import (needed for a full migration from 管家婆); bank transfers & expenses.
 3. Multi-unit order entry and ordered-vs-settled quantity on shipments; freight allocation.
 4. Print templates (delivery note, order, statement) with PDF; numbering configuration.
 5. Warehouse transfer & stock count; batch hold/expiry; SDS/COA attachments.

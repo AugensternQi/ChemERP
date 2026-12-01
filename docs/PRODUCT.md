@@ -19,7 +19,8 @@ on 管家婆云进销存). Goal: a faster, industry-specific operational ERP tha
 - **Finance**: AR/AP balances, open items, receipts & payments with automatic or manual allocation, advances, statements
   (对账单, printable), receivable aging, account balances, payment void with reason (allocations reversed, audit kept),
   sales/purchase invoice registration (数电/专票/普票) with partial & red-letter invoices, 已开票/未开票 tracking per
-  document, party and order.
+  document, party and order. Opening AR/AP import from Excel (template, validation preview, auto-create parties,
+  carried-over advances, void & re-import) and “冲抵贷项” to apply unused credits.
 - **Dashboard**: 30-day & month sales and gross profit, AR/AP, overdue, inventory value, pending orders, trend chart,
   top customers, alerts (low stock, overdue, supplier licence expiry), recent activity.
 - **UX**: Simplified Chinese, collapsible sidebar, global search (⌘K) incl. CAS numbers, `/` to focus table search,
@@ -33,5 +34,5 @@ on 管家婆云进销存). Goal: a faster, industry-specific operational ERP tha
 5. Warehouse transfers, stock counting workflow, batch hold/quality status, expiry alerts, product documents (SDS/TDS/COA).
 6. Sales-linked procurement and supplier direct shipment.
 7. BI reports: product/customer profitability, salesperson performance, inventory turnover, price trends.
-8. Opening AR/AP balances import; data backup/restore tooling; period close.
+8. Opening stock / customer / supplier Excel import; data backup/restore tooling; period close.
 9. AI assistance (drafts only, never auto-posting): WeChat message → order draft, document OCR, payment matching suggestions.

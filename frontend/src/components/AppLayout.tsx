@@ -29,7 +29,7 @@ const MENU: Item[] = [
     { key: '/finance/receivables', label: '应收账款' }, { key: '/finance/payables', label: '应付账款' },
     { key: '/finance/receipts', label: '收款单' }, { key: '/finance/payments', label: '付款单' },
     { key: '/finance/invoices/out', label: '销项发票' }, { key: '/finance/invoices/in', label: '进项发票' },
-    { key: '/finance/aging', label: '应收账龄' }] },
+    { key: '/finance/aging', label: '应收账龄' }, { key: '/finance/opening', label: '期初应收应付' }] },
   { key: 'master', label: '基础资料', icon: <AppstoreOutlined />, perm: 'master:read', children: [
     { key: '/products', label: '商品' }, { key: '/customers', label: '客户' }, { key: '/suppliers', label: '供应商' },
     { key: '/warehouses', label: '仓库' }, { key: '/accounts', label: '资金账户' }] },

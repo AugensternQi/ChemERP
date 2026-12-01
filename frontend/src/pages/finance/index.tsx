@@ -67,6 +67,7 @@ function OpenItems({ kind, partyId }: { kind: Kind; partyId: number }) {
 
 export function PartyBalances({ kind }: { kind: Kind }) {
   const K = T[kind]
+  const qc = useQueryClient()
   const nav = useNavigate()
   const can = useCan()
   const [party, setParty] = useState<any>(null)
@@ -89,7 +90,15 @@ export function PartyBalances({ kind }: { kind: Kind }) {
           { title: kind === 'AR' ? '应开未开票' : '未收到发票', dataIndex: 'uninvoiced', key: 'uninvoiced', align: 'right', render: (v) => (cmp(v, 0) !== 0 ? <Money v={v} /> : <span className="muted">-</span>) },
         ]} />
       <Drawer open={!!party} onClose={() => setParty(null)} size={980} title={party && `${party.name}`}
-        extra={can('finance:write') && <Button type="primary" onClick={() => nav(`${K.payPage}?new=1&party=${party.party_id}`)}>登记{K.payLabel}</Button>}>
+        extra={can('finance:write') && party && <Space>
+          <Button onClick={async () => {
+            try {
+              const { data } = await http.post('/finance/apply-credits', { kind, party_id: party.party_id })
+              message.success(cmp(data.applied, 0) ? `已冲抵 ¥${fmt(data.applied)}` : '没有可冲抵的贷项'); qc.invalidateQueries()
+            } catch (e) { notifyError(e) }
+          }}>冲抵贷项</Button>
+          <Button type="primary" onClick={() => nav(`${K.payPage}?new=1&party=${party.party_id}`)}>登记{K.payLabel}</Button>
+        </Space>}>
         {party && (<>
           <Row gutter={12} style={{ marginBottom: 12 }}>
             <Col span={6}><Statistic title="余额" value={fmt(party.balance)} prefix="¥" /></Col>
