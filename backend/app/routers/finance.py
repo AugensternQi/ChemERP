@@ -1,24 +1,26 @@
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
 from app.deps import Ctx, idempotency_key, require
-from app.models import Allocation, Customer, FinanceAccount, Invoice, InvoiceLine, OpenItem, Payment, Supplier, User
+from app.models import (Allocation, Customer, FinanceAccount, Invoice, InvoiceLine, OpeningBalance, OpeningBatch,
+                        OpenItem, Payment, Supplier, User)
 from app.numbers import ZERO, biz_today, money
-from app.routers.util import paginate, run_posting
+from app.routers.util import paginate, run_posting, xlsx_response
 from app.schemas.trade import AllocateIn, PaymentIn
 from app.serialize import row, ser
 from app.services import finance as fs
 from app.services import invoice as inv_svc
+from app.services import opening as op_svc
 from app.services.common import audit, find_by_idem, get_owned
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
 SOURCE_LABELS = {"purchase_receipt": "采购入库", "purchase_return": "采购退货", "sales_shipment": "销售出库",
-                 "sales_return": "销售退货", "opening": "期初"}
+                 "sales_return": "销售退货", "opening": "期初", "opening_void": "期初作废"}
 
 
 def _kind(kind: str) -> str:
@@ -312,3 +314,143 @@ def create_invoice(data: inv_svc.InvoiceIn, resp: Response, idem: str | None = D
 def void_invoice(inv_id: int, data: VoidIn, ctx: Ctx = Depends(require("finance:void"))):
     inv, _ = run_posting(ctx, lambda: (inv_svc.void_invoice(ctx, inv_id, data.reason), True), None)
     return _invoice_detail(ctx, inv)
+
+
+# ------------------------------------------------------------------ opening balances (期初应收应付)
+@router.get("/opening")
+def list_opening(kind: str, party_id: int | None = None, q: str | None = None, include_voided: bool = True,
+                 page: int = 1, page_size: int = 50, ctx: Ctx = Depends(require("finance:read"))):
+    _kind(kind)
+    model, col = (Customer, OpeningBalance.customer_id) if kind == "AR" else (Supplier, OpeningBalance.supplier_id)
+    stmt = (select(OpeningBalance, model.code, model.name, OpenItem, OpeningBatch.doc_no)
+            .join(model, model.id == col).join(OpenItem, OpenItem.id == OpeningBalance.item_id)
+            .join(OpeningBatch, OpeningBatch.id == OpeningBalance.batch_id)
+            .where(OpeningBalance.tenant_id == ctx.tenant_id, OpeningBalance.kind == kind))
+    if party_id:
+        stmt = stmt.where(col == party_id)
+    if q:
+        stmt = stmt.where(OpeningBalance.ref_no.ilike(f"%{q}%") | model.name.ilike(f"%{q}%") | model.code.ilike(f"%{q}%"))
+    if not include_voided:
+        stmt = stmt.where(OpeningBalance.voided_at.is_(None))
+    rows, total = paginate(ctx, stmt, page, page_size, default_sort=[OpeningBalance.id.desc()])
+    tot = ctx.db.execute(select(func.coalesce(func.sum(OpeningBalance.amount), 0), func.count())
+                         .where(OpeningBalance.tenant_id == ctx.tenant_id, OpeningBalance.kind == kind,
+                                OpeningBalance.voided_at.is_(None))).one()
+    return {"items": [row(ob, party_code=c, party_name=n, batch_doc_no=b, voided=ob.voided_at is not None,
+                          settled_amount=ser(it.settled_amount), outstanding=ser(it.amount - it.settled_amount),
+                          item_invoiced=ser(it.invoiced_amount))
+                      for ob, c, n, it, b in rows], "total": total,
+            "valid_total": ser(money(tot[0])), "valid_count": tot[1]}
+
+
+def _opening_response(ctx: Ctx, data: op_svc.OpeningIn, dry_run: bool, idem: str | None, row_map=None):
+    def renumber(errors):
+        return [{**e, "row": row_map[e["row"] - 1] if row_map else e["row"]} for e in errors]
+    if dry_run:
+        clean, errors, summary = op_svc.validate(ctx, data)
+        ctx.db.rollback()
+        preview = [ser({"party_code": c["code"], "party_name": c["party"].name if c["party"] else c["name"],
+                        "new_party": c["party"] is None, "ref_no": c["ref_no"], "biz_date": c["biz_date"],
+                        "due_date": c["due_date"], "amount": c["amount"], "invoiced_amount": c["invoiced"],
+                        "remark": c["remark"]}) for c in clean[:500]]
+        return {"ok": not errors, "dry_run": True, "errors": renumber(errors), "summary": ser(summary), "preview": preview}
+    result = {}
+
+    def go():
+        batch, errors, summary, created = op_svc.post(ctx, data, idem)
+        result.update(errors=errors, summary=summary)
+        if batch is None:
+            raise _ValidationFailed()
+        return batch, created
+    try:
+        batch, created = run_posting(ctx, go, lambda: find_by_idem(ctx, OpeningBatch, idem))
+    except _ValidationFailed:
+        ctx.db.rollback()
+        return {"ok": False, "dry_run": False, "errors": renumber(result["errors"]), "summary": ser(result["summary"])}
+    return {"ok": True, "dry_run": False, "created": created, "batch": row(batch), "summary": ser(result.get("summary", {}))}
+
+
+class _ValidationFailed(Exception):
+    pass
+
+
+@router.post("/opening")
+def post_opening(data: op_svc.OpeningIn, dry_run: bool = False, idem: str | None = Depends(idempotency_key),
+                 ctx: Ctx = Depends(require("finance:opening"))):
+    if data.create_missing and not ctx.can("customer:write" if data.kind == "AR" else "supplier:write"):
+        raise HTTPException(403, "无权限自动创建往来单位")
+    return _opening_response(ctx, data, dry_run, idem)
+
+
+OPENING_HEADERS = {"AR": ["客户编码", "客户名称", "原单号", "单据日期", "到期日", "应收金额", "已开票金额", "备注"],
+                   "AP": ["供应商编码", "供应商名称", "原单号", "单据日期", "到期日", "应付金额", "已开票金额", "备注"]}
+_HEADER_FIELDS = {"客户编码": "party_code", "供应商编码": "party_code", "往来单位编码": "party_code",
+                  "客户名称": "party_name", "供应商名称": "party_name", "往来单位名称": "party_name",
+                  "原单号": "ref_no", "单号": "ref_no", "单据日期": "biz_date", "日期": "biz_date", "到期日": "due_date",
+                  "应收金额": "amount", "应付金额": "amount", "金额": "amount", "已开票金额": "invoiced_amount",
+                  "备注": "remark"}
+
+
+@router.get("/opening/template")
+def opening_template(kind: str, ctx: Ctx = Depends(require("finance:read"))):
+    _kind(kind)
+    pre = "KH" if kind == "AR" else "GYS"
+    sample = [[f"{pre}001", "示例公司（请替换）", "XS-2026-0101", "2026-10-15", "2026-11-14", "12800.00", "12800.00", "旧系统销售单"],
+              [f"{pre}001", "示例公司（请替换）", "期初余额", "2026-11-30", "", "-2000.00", "", "预收款（负数）"]]
+    return xlsx_response(f"期初{'应收' if kind == 'AR' else '应付'}导入模板.xlsx", OPENING_HEADERS[kind], sample)
+
+
+@router.post("/opening/import")
+async def import_opening(kind: str = Form(...), create_missing: bool = Form(False), dry_run: bool = Form(True),
+                         file: UploadFile = File(...), idem: str | None = Depends(idempotency_key),
+                         ctx: Ctx = Depends(require("finance:opening"))):
+    import io
+
+    from openpyxl import load_workbook
+    _kind(kind)
+    if create_missing and not ctx.can("customer:write" if kind == "AR" else "supplier:write"):
+        raise HTTPException(403, "无权限自动创建往来单位")
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(400, "文件过大（最大 5MB）")
+    try:
+        ws = load_workbook(io.BytesIO(content), read_only=True, data_only=True).active
+        all_rows = list(ws.iter_rows(values_only=True))
+    except Exception:
+        raise HTTPException(400, "无法读取Excel文件（请使用 .xlsx 格式）")
+    if not all_rows:
+        raise HTTPException(400, "文件为空")
+    header = [str(h).strip() if h is not None else "" for h in all_rows[0]]
+    fields = [_HEADER_FIELDS.get(h) for h in header]
+    for need, lbl in (("party_code", "编码"), ("ref_no", "原单号"), ("biz_date", "单据日期"), ("amount", "金额")):
+        if need not in fields:
+            raise HTTPException(400, f"表头缺少“{lbl}”列，请使用导入模板")
+    rows, row_map = [], []
+    for excel_row, r in enumerate(all_rows[1:], start=2):
+        if r is None or all(v is None or (isinstance(v, str) and not v.strip()) for v in r):
+            continue
+        rows.append({f: v for f, v in zip(fields, r) if f})
+        row_map.append(excel_row)
+    if not rows:
+        raise HTTPException(400, "没有数据行")
+    if len(rows) > op_svc.MAX_ROWS:
+        raise HTTPException(400, f"单次最多导入 {op_svc.MAX_ROWS} 行")
+    data = op_svc.OpeningIn(kind=kind, create_missing=create_missing, source=(file.filename or "")[:200], rows=rows)
+    return _opening_response(ctx, data, dry_run, idem, row_map)
+
+
+@router.post("/opening/{opening_id}/void")
+def void_opening(opening_id: int, data: VoidIn, ctx: Ctx = Depends(require("finance:opening"))):
+    ob, _ = run_posting(ctx, lambda: (op_svc.void_opening(ctx, opening_id, data.reason), True), None)
+    return row(ob, voided=True)
+
+
+class ApplyCreditsIn(BaseModel):
+    kind: str = Field(pattern="^(AR|AP)$")
+    party_id: int
+
+
+@router.post("/apply-credits")
+def apply_credits(data: ApplyCreditsIn, ctx: Ctx = Depends(require("finance:write"))):
+    applied, _ = run_posting(ctx, lambda: (op_svc.apply_open_credits(ctx, data.kind, data.party_id), True), None)
+    return {"applied": ser(applied)}

@@ -126,7 +126,10 @@ def check_invariants(tenant_id: int):
         bad = db.execute(text("""
             SELECT i.id FROM open_items i LEFT JOIN (SELECT l.item_id, SUM(l.amount) s FROM invoice_lines l
               JOIN invoices v ON v.id=l.invoice_id WHERE v.voided_at IS NULL GROUP BY 1) x ON x.item_id=i.id
-            WHERE i.tenant_id=:t AND i.invoiced_amount <> COALESCE(x.s,0)"""), {"t": tenant_id}).all()
+            LEFT JOIN opening_balances o ON (i.source_type IN ('opening','opening_void') AND o.id=i.source_id)
+            WHERE i.tenant_id=:t AND i.invoiced_amount <> COALESCE(x.s,0)
+              + CASE i.source_type WHEN 'opening' THEN o.invoiced_amount WHEN 'opening_void' THEN -o.invoiced_amount
+                ELSE 0 END"""), {"t": tenant_id}).all()
         assert not bad, f"invoiced mismatch: {bad}"
         bad = db.execute(text("""SELECT v.id FROM invoices v JOIN (SELECT invoice_id, SUM(amount) s FROM invoice_lines
             GROUP BY 1) l ON l.invoice_id=v.id WHERE v.tenant_id=:t AND v.total_amount <> l.s"""), {"t": tenant_id}).all()

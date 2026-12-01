@@ -156,3 +156,60 @@ class InvoiceLine(IdMixin, TenantMixin, Base):
     invoice_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("invoices.id"), nullable=False, index=True)
     item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("open_items.id"), nullable=False, index=True)
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)  # signed like the item
+
+
+class OpeningBatch(IdMixin, TenantMixin, Base):
+    """One import/entry of opening AR/AP balances (期初应收应付), e.g. migrated from the previous ERP."""
+    __tablename__ = "opening_batches"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "doc_no", name="uq_opening_batch_doc_no"),
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_opening_batch_idem"),
+        CheckConstraint("kind IN ('AR','AP')", name="ck_opening_batch_kind"),
+    )
+    doc_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    kind: Mapped[str] = mapped_column(String(2), nullable=False)
+    source: Mapped[str | None] = mapped_column(String(200))  # file name or "手工录入"
+    line_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    total_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class OpeningBalance(IdMixin, TenantMixin, Base):
+    """A single opening document (original doc no. from the old system). Posts one open item (source_type='opening').
+
+    amount > 0: party owes us (AR) / we owe party (AP). amount < 0: carried-over advance (预收/预付) as a credit.
+    invoiced_amount: portion already invoiced before go-live (same sign as amount).
+    Void = a reversing open item fully offset against the original (only while nothing else touched it).
+    """
+    __tablename__ = "opening_balances"
+    __table_args__ = (
+        CheckConstraint("kind IN ('AR','AP')", name="ck_opening_kind"),
+        CheckConstraint(
+            "(kind = 'AR' AND customer_id IS NOT NULL AND supplier_id IS NULL) OR "
+            "(kind = 'AP' AND supplier_id IS NOT NULL AND customer_id IS NULL)", name="ck_opening_party"),
+        CheckConstraint("amount <> 0", name="ck_opening_amount_nonzero"),
+        CheckConstraint(
+            "(amount > 0 AND invoiced_amount >= 0 AND invoiced_amount <= amount) OR "
+            "(amount < 0 AND invoiced_amount <= 0 AND invoiced_amount >= amount)", name="ck_opening_invoiced_range"),
+        Index("uq_opening_ref_valid", "tenant_id", "kind", "customer_id", "supplier_id", "ref_no", unique=True,
+              postgresql_where=text("voided_at IS NULL"), postgresql_nulls_not_distinct=True),
+    )
+    batch_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("opening_batches.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(2), nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("suppliers.id"), index=True)
+    ref_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    biz_date: Mapped[date] = mapped_column(Date, nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    invoiced_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    remark: Mapped[str | None] = mapped_column(String(300))
+    item_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("open_items.id"))
+    reversal_item_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("open_items.id"))
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    void_reason: Mapped[str | None] = mapped_column(String(300))

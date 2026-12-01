@@ -5,7 +5,7 @@ ALL_PERMISSIONS = {
     "purchase:read", "purchase:write", "purchase:approve", "purchase:receive", "purchase:return",
     "sales:read", "sales:read_all", "sales:write", "sales:approve", "sales:ship", "sales:return",
     "inventory:read", "inventory:adjust",
-    "finance:read", "finance:write", "finance:void",
+    "finance:read", "finance:write", "finance:void", "finance:opening",
     "cost:view", "credit:override", "audit:view", "user:manage", "dashboard:view",
 }
 
@@ -28,7 +28,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
                   "sales:read", "sales:read_all", "sales:ship", "sales:return", "inventory:read",
                   "inventory:adjust"},
     "finance": {"master:read", "account:write", "purchase:read", "sales:read", "sales:read_all",
-                "inventory:read", "finance:read", "finance:write", "cost:view", "dashboard:view", "audit:view"},
+                "inventory:read", "finance:read", "finance:write", "finance:opening", "cost:view", "dashboard:view", "audit:view"},
 }
 
 
