@@ -1,5 +1,5 @@
 import { PlusOutlined } from '@ant-design/icons'
-import { Button, DatePicker, Segmented, Space } from 'antd'
+import { Button, DatePicker, Segmented, Space, Tag } from 'antd'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ListPage } from '../../components/ListPage'
@@ -40,7 +40,7 @@ export function OrderList({ kind }: { kind: Kind }) {
           ...(isSales ? [{ title: '预计毛利', key: 'exp_profit', align: 'right' as const, render: (_: any, r: any) => r.expected_cost !== undefined
             ? <Money v={(Number(r.total_amount) - Number(r.expected_cost)).toFixed(2)} color /> : '-' }] : []),
           { title: isSales ? '交货日期' : '预计到货', dataIndex: isSales ? 'delivery_date' : 'expected_date', key: 'due' },
-          { title: '状态', dataIndex: 'status', key: 'status', render: (v) => <StatusTag status={v} /> },
+          { title: '状态', dataIndex: 'status', key: 'status', render: (v, r: any) => <Space size={4}><StatusTag status={v} />{r.direct_ship && <Tag color="purple">直发</Tag>}{r.sales_order_id && !r.direct_ship && <Tag>以销定采</Tag>}</Space> },
           { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
         ]} />
     </>

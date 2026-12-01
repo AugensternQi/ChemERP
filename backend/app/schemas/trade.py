@@ -111,3 +111,38 @@ class AdjustmentIn(BaseModel):
     reason: str = Field(default="other", pattern="^(opening|count|damage|other)$")
     remark: str | None = None
     lines: list[AdjustmentLineIn] = Field(min_length=1)
+
+
+class LinkedPOLineIn(BaseModel):
+    sales_order_line_id: int
+    unit: str | None = Field(default=None, max_length=20)
+    qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    unit_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+
+
+class LinkedPOIn(BaseModel):
+    supplier_id: int
+    direct_ship: bool = False
+    expected_date: date | None = None
+    remark: str | None = None
+    lines: list[LinkedPOLineIn] = Field(min_length=1)
+
+
+class DirectShipLineIn(BaseModel):
+    """Base-unit quantities. qty = quantity delivered to the customer; settle_qty = supplier-billed quantity;
+    sales_settle_qty = customer-billed quantity (both default to qty)."""
+    order_line_id: int  # purchase order line
+    qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    settle_qty: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=4)
+    sales_settle_qty: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=4)
+    batch_no: str | None = Field(default=None, max_length=60)
+
+
+class DirectShipIn(BaseModel):
+    biz_date: date | None = None
+    remark: str | None = None
+    carrier: str | None = None
+    vehicle_no: str | None = None
+    driver: str | None = None
+    lines: list[DirectShipLineIn] = Field(min_length=1)
+    charges: list[ChargeIn] = Field(default_factory=list, max_length=20)

@@ -9,6 +9,7 @@ import { useCan } from '../../store/auth'
 import { cmp, div, fmt, fmtQty } from '../../utils/decimal'
 import { fmtDate, fmtDateTime } from '../../utils/date'
 import { FulfilModal, ReturnModal } from './FulfilModals'
+import { DirectShipModal, LinkedPOs, ProcurementModal } from './procurement'
 import { KIND, type Kind } from './OrderForm'
 
 export default function OrderDetail({ kind }: { kind: Kind }) {
@@ -18,6 +19,8 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
   const can = useCan()
   const qc = useQueryClient()
   const [fulfil, setFulfil] = useState(false)
+  const [procure, setProcure] = useState(false)
+  const [directOpen, setDirectOpen] = useState(false)
   const [retDoc, setRetDoc] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   const { data: o, isLoading } = useQuery({ queryKey: [K.api, id], queryFn: async () => (await http.get(`${K.api}/${id}`)).data })
@@ -38,12 +41,18 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
   return (
     <div className="order-detail">
       <PageHeader back={<Button type="text" icon={<ArrowLeftOutlined />} onClick={() => nav(K.base)} />}
-        title={<Space>{K.label} <span className="mono">{o.doc_no}</span></Space>} sub={<StatusTag status={o.status} />}
+        title={<Space>{K.label} <span className="mono">{o.doc_no}</span></Space>}
+        sub={<Space><StatusTag status={o.status} />{o.direct_ship && <Tag color="purple">供应商直发</Tag>}
+          {o.sales_order_id && <a onClick={() => nav(`/sales/orders/${o.sales_order_id}`)}>来源：{o.sales_order_doc_no}（{o.customer_name}）</a>}
+          {isSales && <LinkedPOs list={o.linked_purchase_orders} />}</Space>}
         extra={<Space wrap className="no-print">
           {o.status === 'draft' && can(K.write) && <Button icon={<EditOutlined />} onClick={() => nav(`${K.base}/${o.id}/edit`)}>编辑</Button>}
           {o.status === 'draft' && can(K.approve) && <Button type="primary" loading={busy} onClick={() => action('approve', '审核')}>审核</Button>}
           {o.status === 'approved' && can(K.approve) && <Button loading={busy} onClick={() => confirm('unapprove', '反审核')}>反审核</Button>}
-          {['approved', 'partial'].includes(o.status) && can(fulfilPerm) && <Button type="primary" onClick={() => setFulfil(true)}>{isSales ? '出库发货' : '收货入库'}</Button>}
+          {['approved', 'partial'].includes(o.status) && can(fulfilPerm) && !o.direct_ship && <Button type="primary" onClick={() => setFulfil(true)}>{isSales ? '出库发货' : '收货入库'}</Button>}
+          {!isSales && o.direct_ship && ['approved', 'partial'].includes(o.status) && can('purchase:receive') && can('sales:ship') &&
+            <Button type="primary" onClick={() => setDirectOpen(true)}>直发确认</Button>}
+          {isSales && ['approved', 'partial'].includes(o.status) && can('purchase:write') && <Button onClick={() => setProcure(true)}>以销定采</Button>}
           {o.status === 'partial' && can(K.write) && <Button onClick={() => confirm('close', '关闭订单', '关闭后剩余数量不再执行')}>关闭订单</Button>}
           {['draft', 'approved'].includes(o.status) && can(K.write) && <Button danger onClick={() => confirm('cancel', '作废', '作废后不可恢复')}>作废</Button>}
           {can(K.write) && <Button icon={<CopyOutlined />} onClick={() => nav(`${K.base}/new?copy=${o.id}`)}>复制</Button>}
@@ -131,7 +140,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
                   { title: '已退', dataIndex: 'returned_qty', render: (v) => <Qty v={v} /> },
                 ]} />) }}
               columns={[
-                { title: '单号', dataIndex: 'doc_no', render: (v) => <span className="mono">{v}</span> },
+                { title: '单号', dataIndex: 'doc_no', render: (v, d: any) => <span className="mono">{v}{(d.direct_receipt_id || d.warehouse_name?.includes('直发')) && <Tag color="purple" style={{ marginLeft: 4 }}>直发</Tag>}</span> },
                 { title: '日期', dataIndex: 'biz_date' },
                 { title: '仓库', dataIndex: 'warehouse_name' },
                 { title: '金额', dataIndex: 'total_amount', render: (v) => <Money v={v} /> },
@@ -152,6 +161,8 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
         ]} />
       </Card>
       <FulfilModal kind={kind} order={o} open={fulfil} onClose={() => setFulfil(false)} />
+      {isSales && procure && <ProcurementModal so={o} open={procure} onClose={() => setProcure(false)} />}
+      {!isSales && o.direct_ship && <DirectShipModal po={o} open={directOpen} onClose={() => setDirectOpen(false)} />}
       <ReturnModal kind={kind} doc={retDoc} open={!!retDoc} onClose={() => setRetDoc(null)} />
     </div>
   )

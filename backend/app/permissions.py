@@ -23,6 +23,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "manager": ALL_PERMISSIONS - {"user:manage"},
     "sales": {"master:read", "customer:write", "sales:read", "sales:write", "inventory:read", "dashboard:view"},
     "purchaser": {"master:read", "product:write", "supplier:write", "purchase:read", "purchase:write",
+                  "sales:read", "sales:read_all",  # 以销定采: purchasers work from approved sales orders
                   "inventory:read", "cost:view", "dashboard:view"},
     "warehouse": {"master:read", "warehouse:write", "purchase:read", "purchase:receive", "purchase:return",
                   "sales:read", "sales:read_all", "sales:ship", "sales:return", "inventory:read",

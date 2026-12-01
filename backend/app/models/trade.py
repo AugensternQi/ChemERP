@@ -7,7 +7,7 @@ inventory movements and AR/AP open items in the same DB transaction.
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import (BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
                         UniqueConstraint, func)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -51,6 +51,10 @@ class PurchaseOrder(_OrderMixin, Base):
     __table_args__ = _doc_constraints("po")
     supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False, index=True)
     expected_date: Mapped[date | None] = mapped_column(Date)
+    # 以销定采: source sales order; direct_ship = supplier delivers straight to the customer (供应商直发)
+    sales_order_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sales_orders.id"), index=True)
+    direct_ship: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    ship_to_address: Mapped[str | None] = mapped_column(String(300))
     lines: Mapped[list["PurchaseOrderLine"]] = relationship(
         back_populates="order", order_by="PurchaseOrderLine.line_no", cascade="all, delete-orphan"
     )
@@ -64,6 +68,7 @@ class PurchaseOrderLine(IdMixin, TenantMixin, Base):
         CheckConstraint("returned_qty <= received_qty", name="ck_pol_ret_le_recv"),
     )
     order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    sales_order_line_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sales_order_lines.id"), index=True)
     line_no: Mapped[int] = mapped_column(Integer, nullable=False)
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
     qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
@@ -189,6 +194,8 @@ class SalesShipment(_PostedDocMixin, Base):
     charge_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"), server_default="0")
     delivery_address: Mapped[str | None] = mapped_column(String(300))
     carrier: Mapped[str | None] = mapped_column(String(100))
+    # set when posted by a supplier direct shipment (paired purchase receipt in the virtual warehouse)
+    direct_receipt_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("purchase_receipts.id"))
     vehicle_no: Mapped[str | None] = mapped_column(String(30))
     driver: Mapped[str | None] = mapped_column(String(50))
     lines: Mapped[list["SalesShipmentLine"]] = relationship(order_by="SalesShipmentLine.id")

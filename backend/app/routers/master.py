@@ -43,8 +43,10 @@ def make_crud(path: str, model, schema: type[BaseModel], label: str, write_perm:
             enrich(ctx, items)
         return items
 
-    def _query(ctx: Ctx, q: str | None, active: bool | None):
+    def _query(ctx: Ctx, q: str | None, active: bool | None, include_virtual: bool = False):
         stmt = select(model).where(model.tenant_id == ctx.tenant_id)
+        if hasattr(model, "is_virtual") and not include_virtual:
+            stmt = stmt.where(model.is_virtual.is_(False))  # system warehouse for direct shipments
         if q:
             like = f"%{q.strip()}%"
             stmt = stmt.where(or_(*[c.ilike(like) for c in search_cols]))
@@ -54,8 +56,9 @@ def make_crud(path: str, model, schema: type[BaseModel], label: str, write_perm:
 
     @router.get(path, name=f"list_{path}")
     def list_items(q: str | None = None, active: bool | None = None, page: int = 1, page_size: int = 20,
-                   sort: str | None = None, order: str = "asc", ctx: Ctx = Depends(require("master:read"))):
-        rows, total = paginate(ctx, _query(ctx, q, active), page, page_size, model, sort, order,
+                   sort: str | None = None, order: str = "asc", include_virtual: bool = False,
+                   ctx: Ctx = Depends(require("master:read"))):
+        rows, total = paginate(ctx, _query(ctx, q, active, include_virtual), page, page_size, model, sort, order,
                                default_sort or [model.id.desc()])
         return {"items": _out(ctx, [r[0] for r in rows]), "total": total}
 

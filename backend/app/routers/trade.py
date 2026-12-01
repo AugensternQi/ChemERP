@@ -10,7 +10,7 @@ from app.models import (Customer, DocCharge, Product, PurchaseOrder, PurchaseRec
                         SalesShipmentLine, Supplier, User, Warehouse)
 from app.routers.util import paginate, run_posting
 from app.schemas.trade import PurchaseOrderIn, ReceiptIn, ReturnIn, SalesOrderIn, ShipmentIn
-from app.serialize import row
+from app.serialize import row, ser
 from app.services import purchase as ps
 from app.services import sales as ss
 from app.services.common import find_by_idem, get_owned
@@ -104,7 +104,13 @@ def _po_detail(ctx: Ctx, po: PurchaseOrder) -> dict:
     chg = _charges(ctx, "purchase_receipt", [r.id for r in receipts])
     users = _names(ctx, User, [po.created_by, po.approved_by])
     sup = ctx.db.get(Supplier, po.supplier_id)
-    return row(po, supplier_name=sup.name, created_by_name=users.get(po.created_by),
+    so = ctx.db.get(SalesOrder, po.sales_order_id) if po.sales_order_id else None
+    so_lines = {l.id: l for l in so.lines} if so else {}
+    return row(po, supplier_name=sup.name, sales_order_doc_no=so.doc_no if so else None,
+               customer_name=ctx.db.get(Customer, so.customer_id).name if so else None,
+               sales_order_status=so.status if so else None,
+               sales_line_open={pl.id: ser(so_lines[pl.sales_order_line_id].qty - so_lines[pl.sales_order_line_id].shipped_qty)
+                                for pl in po.lines if pl.sales_order_line_id in so_lines}, created_by_name=users.get(po.created_by),
                approved_by_name=users.get(po.approved_by), lines=_line_rows(ctx, po.lines),
                receipts=[row(r, warehouse_name=whs.get(r.warehouse_id), lines=_line_rows(ctx, r.lines),
                              charges=chg.get(r.id, [])) for r in receipts],
@@ -236,6 +242,12 @@ def _so_detail(ctx: Ctx, so: SalesOrder) -> dict:
     users = _names(ctx, User, [so.created_by, so.approved_by, so.salesperson_id])
     cust = ctx.db.get(Customer, so.customer_id)
     profit = ss.order_profit(ctx, so)
+    linked_pos = []
+    if ctx.can("purchase:read"):
+        linked_pos = [row(p, supplier_name=n, exclude={"remark"}) for p, n in ctx.db.execute(
+            select(PurchaseOrder, Supplier.name).join(Supplier, Supplier.id == PurchaseOrder.supplier_id)
+            .where(PurchaseOrder.tenant_id == ctx.tenant_id, PurchaseOrder.sales_order_id == so.id)
+            .order_by(PurchaseOrder.id)).all()]
     if not ctx.can("cost:view"):
         profit = {k: v for k, v in profit.items() if k in ("order_amount", "shipped_amount", "returned_amount",
                                                            "invoiced_amount", "uninvoiced_amount",
@@ -246,7 +258,7 @@ def _so_detail(ctx: Ctx, so: SalesOrder) -> dict:
                shipments=[row(s, exclude=excl, warehouse_name=whs.get(s.warehouse_id), charges=chg.get(s.id, []),
                               lines=_line_rows(ctx, s.lines, excl)) for s in shipments],
                returns=[row(r, exclude=excl, lines=_line_rows(ctx, r.lines, excl)) for r in returns],
-               profit=row_profit(profit))
+               profit=row_profit(profit), linked_purchase_orders=linked_pos)
 
 
 def row_profit(p: dict) -> dict:
@@ -344,3 +356,45 @@ def list_sales_returns(page: int = 1, page_size: int = 20, ctx: Ctx = Depends(re
     rows, total = paginate(ctx, stmt, page, page_size, default_sort=[SalesReturn.id.desc()])
     excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
     return {"items": [row(r, exclude=excl, customer_name=c) for r, c in rows], "total": total}
+
+
+# ====================================================================== sales-linked purchasing & direct shipment
+from app.schemas.trade import DirectShipIn, LinkedPOIn  # noqa: E402
+from app.services import procurement as proc  # noqa: E402
+
+
+@router.get("/sales-orders/{so_id}/procurement")
+def procurement_suggestions(so_id: int, ctx: Ctx = Depends(require("purchase:read"))):
+    so = get_owned(ctx, SalesOrder, so_id, "销售订单")
+    return {"order": {"id": so.id, "doc_no": so.doc_no, "status": so.status,
+                      "customer_name": ctx.db.get(Customer, so.customer_id).name, "delivery_address": so.delivery_address},
+            "lines": ser(proc.suggestions(ctx, so))}
+
+
+@router.post("/sales-orders/{so_id}/purchase-orders")
+def create_linked_purchase_order(so_id: int, data: LinkedPOIn, resp: Response, idem: str | None = Depends(idempotency_key),
+                                 ctx: Ctx = Depends(require("purchase:write"))):
+    po, created = run_posting(ctx, lambda: proc.create_linked_po(ctx, so_id, data, idem),
+                              lambda: find_by_idem(ctx, PurchaseOrder, idem))
+    _created(resp, created)
+    return _po_detail(ctx, po)
+
+
+@router.post("/purchase-orders/{po_id}/direct-ship")
+def direct_ship(po_id: int, data: DirectShipIn, resp: Response, idem: str | None = Depends(idempotency_key),
+                ctx: Ctx = Depends(require("purchase:receive", "sales:ship"))):
+    out = {}
+
+    def go():
+        rc, sh, created = proc.direct_ship(ctx, po_id, data, idem)
+        out.update(rc=rc, sh=sh)
+        return rc, created
+    rkey = idem[:74] if idem else None
+    _, created = run_posting(ctx, go, lambda: find_by_idem(ctx, PurchaseReceipt, rkey))
+    if "sh" not in out:  # concurrent duplicate resolved to the existing receipt
+        rc = find_by_idem(ctx, PurchaseReceipt, rkey)
+        out["rc"], out["sh"] = rc, ctx.db.execute(select(SalesShipment).where(SalesShipment.direct_receipt_id == rc.id)).scalar_one()
+    _created(resp, created)
+    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    return {"receipt": row(out["rc"], lines=_line_rows(ctx, out["rc"].lines)),
+            "shipment": row(out["sh"], exclude=excl, lines=_line_rows(ctx, out["sh"].lines, excl))}
