@@ -171,12 +171,29 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   qualifications and the legacy supplier licence field, logistics provider/vehicle/driver permits, SDS review dates,
   hazardous products without an active SDS, batches in stock without COA, batch expiry/holds, open complaints. Lead time =
   tenant setting `cert_alert_days` (default 60).
+- **Provisional — Hold rights:** anyone with `quality:write` (incl. sales registering a complaint) may freeze a batch;
+  releasing a hold needs `quality:release` (仓管/总经理/管理员).
 - **Provisional:** expired qualifications **warn only** (they do not block orders); dispatch is blocked only for expired
   logistics permits (D-22). Which certificates are mandatory per product/party needs customer confirmation.
 - **Decided — Complaints (TS):** open → investigating → resolved (requires root cause + resolution) → closed. Registering a
   complaint can freeze the batch at once (audited hold). The impact view lists every customer that received the batch
   (net of returns) and remaining stock, as the basis for a recall/notification. Financial remedies use the existing
   return documents; complaints never post anything themselves.
+
+## Business intelligence (D-24)
+- **Decided:** all reports are computed on request from posted documents and the movement ledger (no stored aggregates),
+  so they always reconcile with documents; every row drills down to its source documents. Revenue is recognised on
+  shipment (net of returns, by document date). Profit columns follow D-18.
+- **Decided — Inventory valuation at a date** is rebuilt from movements (sum up to the date, physical warehouses only).
+  Turnover = period COGS (sales out − sales returns at cost) ÷ average of opening and closing value; "stagnant" = stock
+  on hand with no sales shipment for 90 days (parameter).
+- **Decided — Supplier price comparison** uses base-unit tax-inclusive prices (entry price ÷ unit factor) from approved
+  purchase orders plus currently valid supplier quotations; the cheapest valid quote/last price is marked 最优.
+- **Decided — Collections** count non-voided receipts by receipt date; DSO = AR balance ÷ (90-day sales ÷ 90).
+- **Decided — Risk alerts** (also the dashboard's 经营预警) combine overdue AR, credit-limit breaches, low/negative-margin
+  orders (30 days), late deliveries/purchases, delivery exceptions and POD variances, stagnant/low stock, batch expiry and
+  holds, uninvoiced AR > 30 days, unallocated receipts, and compliance alerts (D-23) — each section only for users with
+  the matching permission. Salespeople without `sales:read_all` see only their own figures.
 
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.

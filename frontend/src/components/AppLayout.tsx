@@ -1,5 +1,5 @@
 import {
-  AppstoreOutlined, AuditOutlined, CarOutlined, SafetyCertificateOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
+  AppstoreOutlined, AuditOutlined, CarOutlined, LineChartOutlined, SafetyCertificateOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, SettingOutlined, ShoppingCartOutlined, ShopOutlined, UserOutlined,
 } from '@ant-design/icons'
 import { AutoComplete, Avatar, Dropdown, Input, Layout, Menu, Skeleton, Space, Tag } from 'antd'
@@ -16,6 +16,11 @@ interface Item { key: string; label: string; perm?: string; icon?: React.ReactNo
 
 const MENU: Item[] = [
   { key: '/', label: '工作台', icon: <DashboardOutlined />, perm: 'dashboard:view' },
+  { key: 'reports', label: '经营分析', icon: <LineChartOutlined />, children: [
+    { key: '/reports/risks', label: '风险预警', perm: 'dashboard:view' }, { key: '/reports/sales', label: '销售分析', perm: 'sales:price' },
+    { key: '/reports/profit', label: '盈利分析', perm: 'profit:view' }, { key: '/reports/salesperson', label: '业务员绩效', perm: 'sales:price' },
+    { key: '/reports/purchase', label: '采购与比价', perm: 'cost:view' }, { key: '/reports/inventory', label: '库存分析', perm: 'cost:view' },
+    { key: '/reports/collections', label: '回款分析', perm: 'finance:read' }, { key: '/finance/aging', label: '应收账龄', perm: 'finance:read' }] },
   { key: 'sales', label: '销售管理', icon: <ShopOutlined />, perm: 'sales:read', children: [
     { key: '/sales/inquiries', label: '客户询价' }, { key: '/sales/quotations', label: '销售报价', perm: 'sales:price' },
     { key: '/sales/contracts', label: '销售合同', perm: 'sales:price' },

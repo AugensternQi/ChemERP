@@ -78,6 +78,10 @@ def update_batch(batch_id: int, data: BatchUpdateIn, ctx: Ctx = Depends(require(
 
 @router.post("/batches/{batch_id}/hold")
 def hold_batch(batch_id: int, data: HoldIn, ctx: Ctx = Depends(require("quality:write"))):
+    """Anyone with quality:write may freeze (precaution); releasing a hold needs quality:release (D-23)."""
+    if not data.hold and not ctx.can("quality:release"):
+        from fastapi import HTTPException
+        raise HTTPException(403, "无权限：quality:release（解冻批次）")
     b = stock.set_hold(ctx, batch_id, data.hold, data.reason)
     ctx.db.commit()
     return row(b)

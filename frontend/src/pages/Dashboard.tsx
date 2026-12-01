@@ -1,5 +1,5 @@
 import { ArrowRightOutlined, PlusOutlined, WarningOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
-import { Button, Card, Col, Empty, Row, Skeleton, Space, Typography } from 'antd'
+import { Button, Card, Col, Empty, Row, Skeleton, Space, Tag, Typography } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react'
 import { useNavigate } from 'react-router-dom'
@@ -67,11 +67,11 @@ export default function Dashboard() {
           </Card>
         </Col>
         <Col xs={24} xl={8}>
-          <Card size="small" title={<Space><WarningOutlined style={{ color: '#d97706' }} />经营预警</Space>} styles={{ body: { maxHeight: 296, overflow: 'auto' } }}>
+          <Card size="small" title={<Space><WarningOutlined style={{ color: '#d97706' }} />经营预警</Space>} extra={<a onClick={() => nav('/reports/risks')}>全部 <ArrowRightOutlined /></a>} styles={{ body: { maxHeight: 296, overflow: 'auto' } }}>
             {data.alerts.length === 0 ? <Empty description="暂无预警" image={Empty.PRESENTED_IMAGE_SIMPLE} /> : (
               <div className="simple-list">{data.alerts.map((a: any, i: number) => (
                 <div key={i} className="simple-item alert-item" onClick={() => nav(a.link)}>
-                  <Space align="start"><ExclamationCircleOutlined style={{ color: a.level === 'error' ? '#dc2626' : '#d97706', marginTop: 4 }} /><span>{a.text}</span></Space>
+                  <Space align="start"><ExclamationCircleOutlined style={{ color: a.level === 'error' ? '#dc2626' : a.level === 'warning' ? '#d97706' : '#64748b', marginTop: 4 }} /><span>{a.label && <Tag variant="filled">{a.label}</Tag>}{a.text}</span></Space>
                 </div>
               ))}</div>
             )}

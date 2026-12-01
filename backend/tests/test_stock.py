@@ -151,7 +151,7 @@ def test_batch_hold_and_expiry_block_sales_and_fefo(T):
     assert T["warehouse"].post(url, body("OLD")).status_code == 409
     late = _batch(T, p, "LATE")
     assert T["warehouse"].post(f"/api/inventory/batches/{late['id']}/hold", {"hold": True}).status_code == 400
-    assert T["sales"].post(f"/api/inventory/batches/{late['id']}/hold", {"hold": True, "reason": "x"}).status_code == 403
+    assert T["finance"].post(f"/api/inventory/batches/{late['id']}/hold", {"hold": True, "reason": "x"}).status_code == 403
     T["warehouse"].ok("post", f"/api/inventory/batches/{late['id']}/hold", {"hold": True, "reason": "客户投诉，待复检"})
     r = T["warehouse"].post(url, body("LATE"))
     assert r.status_code == 409 and "冻结" in r.json()["detail"]
@@ -162,6 +162,7 @@ def test_batch_hold_and_expiry_block_sales_and_fefo(T):
     T["warehouse"].ok("post", "/api/inventory/transfers", {"from_warehouse_id": T["wh"], "to_warehouse_id": T["wh2"],
                                                            "lines": [{"product_id": p["id"], "batch_no": "LATE", "qty": "8"}]},
                       idem=idem())
+    assert T["sales"].post(f"/api/inventory/batches/{late['id']}/hold", {"hold": False}).status_code == 403
     T["warehouse"].ok("post", f"/api/inventory/batches/{late['id']}/hold", {"hold": False, "reason": "复检合格"})
     ship(T, so2, [5], wh=T["wh2"])
     check_invariants(T["tenant_id"])

@@ -58,7 +58,7 @@ export function Batches() {
           { title: '状态', dataIndex: 'status', key: 'status', render: (v, r: any) => v === 'hold' ? <Tag color="red" title={r.hold_reason}>冻结：{r.hold_reason}</Tag> : <Tag color="green">正常</Tag> },
           { title: '', key: 'op', render: (_, r: any) => can('quality:write') && <Space>
             <a onClick={() => { setEdit(r); form.setFieldsValue({ mfg_date: r.mfg_date && dayjs(r.mfg_date), expiry_date: r.expiry_date && dayjs(r.expiry_date), remark: r.remark }) }}>日期</a>
-            <a className={r.status === 'hold' ? '' : 'neg'} onClick={() => { setHold(r); setReason('') }}>{r.status === 'hold' ? '解冻' : '冻结'}</a></Space> },
+            {(r.status !== 'hold' || can('quality:release')) && <a className={r.status === 'hold' ? '' : 'neg'} onClick={() => { setHold(r); setReason('') }}>{r.status === 'hold' ? '解冻' : '冻结'}</a>}</Space> },
         ]} />
       <Modal open={!!edit} title={`批次日期 · ${edit?.batch_no}`} onCancel={() => setEdit(null)} onOk={saveDates} destroyOnHidden>
         <Form form={form} layout="vertical">

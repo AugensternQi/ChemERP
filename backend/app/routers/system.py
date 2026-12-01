@@ -122,17 +122,10 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
                           .where(Supplier.tenant_id == tid, Supplier.license_expiry.is_not(None),
                                  Supplier.license_expiry <= today + timedelta(days=60))
                           .order_by(Supplier.license_expiry).limit(10)).all()
-    alerts = []
-    for pid, name, mn, q in low:
-        alerts.append({"type": "low_stock", "level": "warning", "text": f"{name} 库存 {money(q)}，低于安全库存 {money(mn)}",
-                       "link": "/inventory?low=1"})
-    if show_fin and overdue[1]:
-        alerts.append({"type": "overdue", "level": "error",
-                       "text": f"{overdue[1]} 笔应收已逾期，合计 ¥{money(overdue[0])}", "link": "/finance/receivables"})
-    for sid, name, exp in expiring:
-        alerts.append({"type": "license", "level": "warning" if exp >= today else "error",
-                       "text": f"供应商 {name} 资质证照{'已过期' if exp < today else '即将到期'}（{exp.isoformat()}）",
-                       "link": f"/suppliers?id={sid}"})
+    from app.routers.reports import RISK_LABELS, risk_items
+    alerts = [{"type": x["category"], "label": RISK_LABELS.get(x["category"]), "level": x["level"], "text": x["text"],
+               "link": x["link"]} for x in risk_items(ctx)[:15]]
+    _ = (low, expiring)
 
     acts = []
     if ctx.can("audit:view"):

@@ -30,6 +30,13 @@ const Settings = L(() => import('./pages/system'), 'Settings')
 const DataImports = L(() => import('./pages/system/imports'))
 const Demand = L(() => import('./pages/trade/demand'))
 const PrintPage = L(() => import('./pages/Print'))
+const SalesReport = L(() => import('./pages/reports'), 'SalesReport')
+const ProfitReport = L(() => import('./pages/reports'), 'ProfitReport')
+const PurchaseReport = L(() => import('./pages/reports'), 'PurchaseReport')
+const SalespersonReport = L(() => import('./pages/reports'), 'SalespersonReport')
+const InventoryReport = L(() => import('./pages/reports'), 'InventoryReport')
+const CollectionsReport = L(() => import('./pages/reports'), 'CollectionsReport')
+const RiskReport = L(() => import('./pages/reports'), 'RiskReport')
 const QualityDocuments = L(() => import('./pages/quality'), 'QualityDocuments')
 const Qualifications = L(() => import('./pages/quality'), 'Qualifications')
 const Complaints = L(() => import('./pages/quality'), 'Complaints')
@@ -81,6 +88,13 @@ export default function App() {
         <Route path="sales/contracts" element={<Contracts kind="sales" key="ctr-s" />} />
         <Route path="purchase/quotes" element={<SupplierQuotes />} />
         <Route path="purchase/contracts" element={<Contracts kind="purchase" key="ctr-p" />} />
+        <Route path="reports/sales" element={<SalesReport />} />
+        <Route path="reports/profit" element={<ProfitReport />} />
+        <Route path="reports/purchase" element={<PurchaseReport />} />
+        <Route path="reports/salesperson" element={<SalespersonReport />} />
+        <Route path="reports/inventory" element={<InventoryReport />} />
+        <Route path="reports/collections" element={<CollectionsReport />} />
+        <Route path="reports/risks" element={<RiskReport />} />
         <Route path="quality/documents" element={<QualityDocuments />} />
         <Route path="quality/qualifications" element={<Qualifications />} />
         <Route path="quality/complaints" element={<Complaints />} />
