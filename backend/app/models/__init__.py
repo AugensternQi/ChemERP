@@ -13,3 +13,4 @@ from app.models.commercial import (Attachment, Contract, ContractLine, Inquiry, 
                                    QuotationLine, SupplierQuote, SupplierQuoteLine)
 from app.models.logistics import (Delivery, DeliveryEvent, DeliverySignedLine, Driver, LogisticsProvider,  # noqa: F401
                                   Vehicle)
+from app.models.quality import QualityComplaint, QualityDocument, Qualification  # noqa: F401

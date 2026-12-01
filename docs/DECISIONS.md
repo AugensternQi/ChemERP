@@ -162,6 +162,22 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   (physical) and settlement quantities, batch and package count; prices only with `sales:price` and when requested
   (warehouse copy has none). Amounts in words (大写) on orders and quotations.
 
+## Chemical documents & quality (D-23)
+- **Decided — Document library:** SDS/TDS per product, versioned (a new active version in the same language marks older
+  ones 已替代); COA per product **batch** (batch required; source supplier defaulted from the batch master). Files are
+  attachments; metadata (version, dates, key test results) is structured. The batch trace shows the batch's COA, the
+  product's current SDS/TDS and complaints.
+- **Decided — Qualifications (资质证照)** for suppliers, customers and our own company, with expiry. Alerts (合规预警) cover:
+  qualifications and the legacy supplier licence field, logistics provider/vehicle/driver permits, SDS review dates,
+  hazardous products without an active SDS, batches in stock without COA, batch expiry/holds, open complaints. Lead time =
+  tenant setting `cert_alert_days` (default 60).
+- **Provisional:** expired qualifications **warn only** (they do not block orders); dispatch is blocked only for expired
+  logistics permits (D-22). Which certificates are mandatory per product/party needs customer confirmation.
+- **Decided — Complaints (TS):** open → investigating → resolved (requires root cause + resolution) → closed. Registering a
+  complaint can freeze the batch at once (audited hold). The impact view lists every customer that received the batch
+  (net of returns) and remaining stock, as the basis for a recall/notification. Financial remedies use the existing
+  return documents; complaints never post anything themselves.
+
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.
   Exceeding requires `credit:override` (总经理/管理员) and is written to the audit log.

@@ -22,7 +22,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "admin": set(ALL_PERMISSIONS),
     "manager": ALL_PERMISSIONS - {"user:manage"},
     "sales": {"master:read", "customer:write", "sales:read", "sales:price", "sales:write", "inventory:read",
-              "inventory:reserve", "quality:read", "dashboard:view"},
+              "inventory:reserve", "quality:read", "quality:write", "dashboard:view"},
     # Purchasers see sales demand (quantities, customer, dates) through /api/procurement/demand only — never
     # customer selling prices or order profit (D-19). They record late freight on receipts (charge:write).
     "purchaser": {"master:read", "product:write", "supplier:write", "purchase:read", "purchase:write",

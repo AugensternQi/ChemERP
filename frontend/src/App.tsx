@@ -30,6 +30,10 @@ const Settings = L(() => import('./pages/system'), 'Settings')
 const DataImports = L(() => import('./pages/system/imports'))
 const Demand = L(() => import('./pages/trade/demand'))
 const PrintPage = L(() => import('./pages/Print'))
+const QualityDocuments = L(() => import('./pages/quality'), 'QualityDocuments')
+const Qualifications = L(() => import('./pages/quality'), 'Qualifications')
+const Complaints = L(() => import('./pages/quality'), 'Complaints')
+const ComplianceAlerts = L(() => import('./pages/quality'), 'ComplianceAlerts')
 const Providers = L(() => import('./pages/logistics'), 'Providers')
 const Vehicles = L(() => import('./pages/logistics'), 'Vehicles')
 const Drivers = L(() => import('./pages/logistics'), 'Drivers')
@@ -77,6 +81,10 @@ export default function App() {
         <Route path="sales/contracts" element={<Contracts kind="sales" key="ctr-s" />} />
         <Route path="purchase/quotes" element={<SupplierQuotes />} />
         <Route path="purchase/contracts" element={<Contracts kind="purchase" key="ctr-p" />} />
+        <Route path="quality/documents" element={<QualityDocuments />} />
+        <Route path="quality/qualifications" element={<Qualifications />} />
+        <Route path="quality/complaints" element={<Complaints />} />
+        <Route path="quality/alerts" element={<ComplianceAlerts />} />
         <Route path="logistics/deliveries" element={<Deliveries />} />
         <Route path="logistics/providers" element={<Providers />} />
         <Route path="logistics/vehicles" element={<Vehicles />} />

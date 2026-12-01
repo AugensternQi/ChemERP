@@ -1,5 +1,5 @@
 import {
-  AppstoreOutlined, AuditOutlined, CarOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
+  AppstoreOutlined, AuditOutlined, CarOutlined, SafetyCertificateOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, SettingOutlined, ShoppingCartOutlined, ShopOutlined, UserOutlined,
 } from '@ant-design/icons'
 import { AutoComplete, Avatar, Dropdown, Input, Layout, Menu, Skeleton, Space, Tag } from 'antd'
@@ -31,6 +31,9 @@ const MENU: Item[] = [
     { key: '/inventory/trace', label: '批次追溯' }, { key: '/inventory/reservations', label: '锁库记录' },
     { key: '/inventory/transfers', label: '库存调拨' }, { key: '/inventory/counts', label: '库存盘点' },
     { key: '/inventory/movements', label: '库存流水' }, { key: '/inventory/adjustments', label: '库存调整' }] },
+  { key: 'quality', label: '质量合规', icon: <SafetyCertificateOutlined />, perm: 'quality:read', children: [
+    { key: '/quality/alerts', label: '合规预警' }, { key: '/quality/documents', label: '化学品文件（SDS/TDS/COA）' },
+    { key: '/quality/qualifications', label: '资质证照' }, { key: '/quality/complaints', label: '质量投诉' }] },
   { key: 'logistics', label: '物流管理', icon: <CarOutlined />, perm: 'sales:read', children: [
     { key: '/logistics/deliveries', label: '发货跟踪' }, { key: '/logistics/providers', label: '物流商', perm: 'master:read' },
     { key: '/logistics/vehicles', label: '车辆', perm: 'master:read' }, { key: '/logistics/drivers', label: '司机', perm: 'master:read' }] },
