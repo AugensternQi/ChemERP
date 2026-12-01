@@ -1,0 +1,96 @@
+from datetime import date
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
+
+
+class OrderLineIn(BaseModel):
+    product_id: int
+    qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    unit_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+    remark: str | None = None
+
+
+class PurchaseOrderIn(BaseModel):
+    supplier_id: int
+    order_date: date | None = None
+    expected_date: date | None = None
+    remark: str | None = None
+    lines: list[OrderLineIn] = Field(min_length=1)
+
+
+class SalesOrderIn(BaseModel):
+    customer_id: int
+    salesperson_id: int | None = None
+    order_date: date | None = None
+    delivery_date: date | None = None
+    delivery_address: str | None = None
+    remark: str | None = None
+    lines: list[OrderLineIn] = Field(min_length=1)
+
+
+class FulfilLineIn(BaseModel):
+    order_line_id: int
+    qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    batch_no: str | None = Field(default=None, max_length=60)
+
+
+class ReceiptIn(BaseModel):
+    warehouse_id: int
+    biz_date: date | None = None
+    remark: str | None = None
+    lines: list[FulfilLineIn] = Field(min_length=1)
+
+
+class ShipmentIn(ReceiptIn):
+    delivery_address: str | None = None
+    carrier: str | None = None
+    vehicle_no: str | None = None
+    driver: str | None = None
+
+
+class ReturnLineIn(BaseModel):
+    source_line_id: int  # receipt line id (purchase) / shipment line id (sales)
+    qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+
+
+class ReturnIn(BaseModel):
+    biz_date: date | None = None
+    reason: str | None = None
+    lines: list[ReturnLineIn] = Field(min_length=1)
+
+
+class PaymentIn(BaseModel):
+    party_id: int
+    account_id: int
+    biz_date: date | None = None
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+    method: str | None = None
+    reference: str | None = None
+    remark: str | None = None
+    auto_allocate: bool = True
+    allocations: list["AllocationIn"] | None = None
+
+
+class AllocationIn(BaseModel):
+    item_id: int
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+
+
+class AllocateIn(BaseModel):
+    allocations: list[AllocationIn] | None = None  # None -> automatic
+
+
+class AdjustmentLineIn(BaseModel):
+    product_id: int
+    batch_no: str = Field(default="", max_length=60)
+    qty: Decimal = Field(max_digits=18, decimal_places=4)  # signed
+    unit_cost: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=4)
+
+
+class AdjustmentIn(BaseModel):
+    warehouse_id: int
+    biz_date: date | None = None
+    reason: str = Field(default="other", pattern="^(opening|count|damage|other)$")
+    remark: str | None = None
+    lines: list[AdjustmentLineIn] = Field(min_length=1)

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# Node
+node_modules/
+dist/
+# Env / secrets
+.env
+.env.*
+!.env.example
+# Playwright
+test-results/
+playwright-report/
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

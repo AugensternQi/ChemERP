@@ -1,0 +1,214 @@
+"""Purchase and sales documents.
+
+Orders are commitments (no stock/finance effect). Receipts, shipments and
+returns are *posted* documents: immutable once created, they generate
+inventory movements and AR/AP open items in the same DB transaction.
+"""
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text,
+                        UniqueConstraint, func)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, IdMixin, Money, Price, Qty, TenantMixin, TimestampMixin
+
+ORDER_STATUSES = ("draft", "approved", "partial", "completed", "closed", "cancelled")
+
+
+class _OrderMixin(IdMixin, TenantMixin, TimestampMixin):
+    doc_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    order_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    total_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    remark: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    approved_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+
+
+class _PostedDocMixin(IdMixin, TenantMixin):
+    doc_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    biz_date: Mapped[date] = mapped_column(Date, nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    remark: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+def _doc_constraints(name: str):
+    return (
+        UniqueConstraint("tenant_id", "doc_no", name=f"uq_{name}_doc_no"),
+        UniqueConstraint("tenant_id", "idempotency_key", name=f"uq_{name}_idem"),
+    )
+
+
+# ---------------------------------------------------------------- purchase
+class PurchaseOrder(_OrderMixin, Base):
+    __tablename__ = "purchase_orders"
+    __table_args__ = _doc_constraints("po")
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False, index=True)
+    expected_date: Mapped[date | None] = mapped_column(Date)
+    lines: Mapped[list["PurchaseOrderLine"]] = relationship(
+        back_populates="order", order_by="PurchaseOrderLine.line_no", cascade="all, delete-orphan"
+    )
+
+
+class PurchaseOrderLine(IdMixin, TenantMixin, Base):
+    __tablename__ = "purchase_order_lines"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_pol_qty_pos"),
+        CheckConstraint("received_qty >= 0 AND returned_qty >= 0", name="ck_pol_nonneg"),
+        CheckConstraint("returned_qty <= received_qty", name="ck_pol_ret_le_recv"),
+    )
+    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    received_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
+    returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
+    remark: Mapped[str | None] = mapped_column(String(300))
+    order: Mapped[PurchaseOrder] = relationship(back_populates="lines")
+
+
+class PurchaseReceipt(_PostedDocMixin, Base):
+    __tablename__ = "purchase_receipts"
+    __table_args__ = _doc_constraints("prc")
+    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False, index=True)
+    warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
+    lines: Mapped[list["PurchaseReceiptLine"]] = relationship(order_by="PurchaseReceiptLine.id")
+
+
+class PurchaseReceiptLine(IdMixin, TenantMixin, Base):
+    __tablename__ = "purchase_receipt_lines"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_prl_qty_pos"),
+        CheckConstraint("returned_qty >= 0 AND returned_qty <= qty", name="ck_prl_returned"),
+    )
+    receipt_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_receipts.id"), nullable=False, index=True)
+    order_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_order_lines.id"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
+
+
+class PurchaseReturn(_PostedDocMixin, Base):
+    __tablename__ = "purchase_returns"
+    __table_args__ = _doc_constraints("prt")
+    receipt_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_receipts.id"), nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_orders.id"), nullable=False, index=True)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(300))
+    lines: Mapped[list["PurchaseReturnLine"]] = relationship(order_by="PurchaseReturnLine.id")
+
+
+class PurchaseReturnLine(IdMixin, TenantMixin, Base):
+    __tablename__ = "purchase_return_lines"
+    __table_args__ = (CheckConstraint("qty > 0", name="ck_prtl_qty_pos"),)
+    return_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_returns.id"), nullable=False, index=True)
+    receipt_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_receipt_lines.id"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+
+
+# ---------------------------------------------------------------- sales
+class SalesOrder(_OrderMixin, Base):
+    __tablename__ = "sales_orders"
+    __table_args__ = _doc_constraints("so")
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"), nullable=False, index=True)
+    salesperson_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"), index=True)
+    delivery_date: Mapped[date | None] = mapped_column(Date)
+    delivery_address: Mapped[str | None] = mapped_column(String(300))
+    expected_cost: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    lines: Mapped[list["SalesOrderLine"]] = relationship(
+        back_populates="order", order_by="SalesOrderLine.line_no", cascade="all, delete-orphan"
+    )
+
+
+class SalesOrderLine(IdMixin, TenantMixin, Base):
+    __tablename__ = "sales_order_lines"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_sol_qty_pos"),
+        CheckConstraint("shipped_qty >= 0 AND returned_qty >= 0", name="ck_sol_nonneg"),
+        CheckConstraint("returned_qty <= shipped_qty", name="ck_sol_ret_le_ship"),
+    )
+    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_orders.id"), nullable=False, index=True)
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    ref_unit_cost: Mapped[Decimal] = mapped_column(Price, nullable=False, default=Decimal("0"))
+    shipped_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
+    returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
+    remark: Mapped[str | None] = mapped_column(String(300))
+    order: Mapped[SalesOrder] = relationship(back_populates="lines")
+
+
+class SalesShipment(_PostedDocMixin, Base):
+    __tablename__ = "sales_shipments"
+    __table_args__ = _doc_constraints("ssh")
+    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_orders.id"), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"), nullable=False, index=True)
+    warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
+    cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    delivery_address: Mapped[str | None] = mapped_column(String(300))
+    carrier: Mapped[str | None] = mapped_column(String(100))
+    vehicle_no: Mapped[str | None] = mapped_column(String(30))
+    driver: Mapped[str | None] = mapped_column(String(50))
+    lines: Mapped[list["SalesShipmentLine"]] = relationship(order_by="SalesShipmentLine.id")
+
+
+class SalesShipmentLine(IdMixin, TenantMixin, Base):
+    __tablename__ = "sales_shipment_lines"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="ck_sshl_qty_pos"),
+        CheckConstraint("returned_qty >= 0 AND returned_qty <= qty", name="ck_sshl_returned"),
+    )
+    shipment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_shipments.id"), nullable=False, index=True)
+    order_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_order_lines.id"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
+
+
+class SalesReturn(_PostedDocMixin, Base):
+    __tablename__ = "sales_returns"
+    __table_args__ = _doc_constraints("srt")
+    shipment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_shipments.id"), nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_orders.id"), nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"), nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
+    cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    reason: Mapped[str | None] = mapped_column(String(300))
+    lines: Mapped[list["SalesReturnLine"]] = relationship(order_by="SalesReturnLine.id")
+
+
+class SalesReturnLine(IdMixin, TenantMixin, Base):
+    __tablename__ = "sales_return_lines"
+    __table_args__ = (CheckConstraint("qty > 0", name="ck_srtl_qty_pos"),)
+    return_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_returns.id"), nullable=False, index=True)
+    shipment_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_shipment_lines.id"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
