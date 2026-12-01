@@ -38,19 +38,20 @@ interface Props {
   drawerWidth?: number
 }
 
-function FieldInput({ f }: { f: Field }) {
+/** Form.Item injects id/value/onChange/checked into its child; they must be forwarded to the control. */
+function FieldInput({ f, ...rest }: { f: Field } & Record<string, any>) {
   const { data: users } = useQuery({ queryKey: ['users'], queryFn: async () => (await http.get('/users')).data, enabled: f.type === 'user' })
   const { data: cats } = useQuery({ queryKey: ['/product-categories', 'all'], queryFn: async () => (await http.get('/product-categories', { params: { page_size: 200 } })).data, enabled: f.type === 'category' })
   switch (f.type) {
-    case 'decimal': return <Input inputMode="decimal" placeholder={f.placeholder} suffix={f.addon} />
-    case 'int': return <InputNumber style={{ width: '100%' }} min={0} precision={0} suffix={f.addon} />
-    case 'select': return <Select options={f.options} allowClear placeholder={f.placeholder} />
-    case 'switch': return <Switch />
-    case 'date': return <DatePicker style={{ width: '100%' }} />
-    case 'textarea': return <Input.TextArea rows={2} />
-    case 'user': return <Select allowClear showSearch={{ optionFilterProp: 'label' }} options={users?.items.filter((u: any) => u.role === 'sales' || u.role === 'manager').map((u: any) => ({ value: u.id, label: u.display_name }))} />
-    case 'category': return <Select allowClear options={cats?.items.map((c: any) => ({ value: c.id, label: c.name }))} />
-    default: return <Input placeholder={f.placeholder} suffix={f.addon} />
+    case 'decimal': return <Input {...rest} inputMode="decimal" placeholder={f.placeholder} suffix={f.addon} />
+    case 'int': return <InputNumber {...rest} style={{ width: '100%' }} min={0} precision={0} suffix={f.addon} />
+    case 'select': return <Select {...rest} options={f.options} allowClear placeholder={f.placeholder} />
+    case 'switch': return <Switch {...rest} />
+    case 'date': return <DatePicker {...rest} style={{ width: '100%' }} />
+    case 'textarea': return <Input.TextArea {...rest} rows={2} />
+    case 'user': return <Select {...rest} allowClear showSearch={{ optionFilterProp: 'label' }} options={users?.items.filter((u: any) => u.role === 'sales' || u.role === 'manager').map((u: any) => ({ value: u.id, label: u.display_name }))} />
+    case 'category': return <Select {...rest} allowClear options={cats?.items.map((c: any) => ({ value: c.id, label: c.name }))} />
+    default: return <Input {...rest} placeholder={f.placeholder} suffix={f.addon} />
   }
 }
 

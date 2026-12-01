@@ -1,0 +1,50 @@
+# Local development stack. Ports bind to 127.0.0.1 only; the database is never exposed publicly.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: chemerp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chemerp}
+      POSTGRES_DB: chemerp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chemerp"]
+      interval: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      CHEMERP_DATABASE_URL: postgresql+psycopg://chemerp:${POSTGRES_PASSWORD:-chemerp}@db:5432/chemerp
+      CHEMERP_JWT_SECRET: ${CHEMERP_JWT_SECRET:-dev-only-insecure-secret-change-me}
+      CHEMERP_ENV: ${CHEMERP_ENV:-dev}
+    command: sh -c "alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ./backend/app:/app/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    environment:
+      VITE_API_TARGET: http://backend:8000
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  frontend_node_modules:
