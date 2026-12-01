@@ -11,8 +11,9 @@ from fastapi import HTTPException
 
 from app.config import settings
 from app.deps import Ctx
-from app.models import (Attachment, Contract, Customer, Inquiry, Product, PurchaseOrder, PurchaseReceipt, Quotation,
-                        SalesOrder, SalesShipment, Supplier, SupplierQuote)
+from app.models import (Attachment, Contract, Customer, Delivery, Inquiry, Product, PurchaseOrder, PurchaseReceipt,
+                        QualityComplaint, QualityDocument, Qualification, Quotation, SalesOrder, SalesShipment, Supplier,
+                        SupplierQuote)
 from app.services.common import BizError, audit, get_owned
 
 ALLOWED_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".xlsx", ".xls", ".docx", ".doc", ".txt", ".csv"}
@@ -30,6 +31,10 @@ ENTITIES: dict[str, tuple] = {
     "quotation": (Quotation, "sales:read", "sales:write"),
     "supplier_quote": (SupplierQuote, "purchase:read", "purchase:write"),
     "contract": (Contract, None, None),  # depends on contract kind
+    "delivery": (Delivery, "sales:read", "sales:ship"),
+    "quality_document": (QualityDocument, "quality:read", "quality:write"),
+    "qualification": (Qualification, "quality:read", "quality:write"),
+    "complaint": (QualityComplaint, "quality:read", "quality:write"),
 }
 
 
@@ -38,7 +43,11 @@ def register(entity_type: str, model, read_perm: str, write_perm: str):
 
 
 def root() -> Path:
-    return Path(settings.attachment_dir).resolve()
+    """Relative paths are resolved against the backend directory (independent of the server's working dir)."""
+    p = Path(settings.attachment_dir)
+    if not p.is_absolute():
+        p = Path(__file__).resolve().parents[2] / p
+    return p.resolve()
 
 
 def check_entity(ctx: Ctx, entity_type: str, entity_id: int, write: bool):
@@ -57,6 +66,9 @@ def check_entity(ctx: Ctx, entity_type: str, entity_id: int, write: bool):
     if model in (SalesOrder,):
         from app.services.sales import get_visible_order
         get_visible_order(ctx, obj.id)
+    if model is Delivery:
+        from app.services.sales import get_visible_order
+        get_visible_order(ctx, ctx.db.get(SalesShipment, obj.shipment_id).order_id)
     if model in (SalesShipment,):
         from app.services.sales import get_visible_order
         get_visible_order(ctx, obj.order_id)

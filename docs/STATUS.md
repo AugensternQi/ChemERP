@@ -1,4 +1,4 @@
-# Status — V0.2 checkpoint (2026-12-01)
+# Status — V0.3 demonstration version (2026-12-01)
 
 ## Working & tested
 | Area | Evidence |
@@ -24,8 +24,18 @@
 | Sales-linked purchasing & direct shipment: suggestions, linking rules, atomic receipt+shipment, partial, rollback on over-delivery, idempotent & concurrent retries, permissions, isolation | `tests/test_procurement.py` (4), `e2e/procurement.spec.ts` |
 | Frontend exact decimal arithmetic | `frontend/src/utils/decimal.test.ts` |
 
-Latest results: backend `pytest` 55 passed; frontend Vitest 5 passed; Playwright 6 passed (local Chrome, against seeded dev DB);
-`npm run build` OK; `alembic check` reports models and migrations in sync. All 23 UI routes were loaded in a browser with data.
+| Late freight (费用补录): stock/COGS split, direct-ship attribution, customer freight income, profit measures, tolerances, purchaser/warehouse price hiding, virtual-warehouse isolation & concurrent direct ships | `tests/test_cost_adjust_profit.py` (6) |
+| Transfers, counts (book changes during count), reservations (protect/consume/release, concurrent reserve vs ship), linked-purchase allocation, FEFO, holds & expiry, batch trace | `tests/test_stock.py` (8), `e2e/v03.spec.ts` (count) |
+| Inquiry → quotation → order, expiry, visibility; supplier quote → PO; contracts (activation, linking, execution); attachments (types, size, isolation, permissions, soft delete) | `tests/test_commercial.py` (2), `e2e/v03.spec.ts` (quotation) |
+| Deliveries: tracking, exceptions, POD with variance, hazmat & expired-permit guards, isolation; print data & PDF, price visibility, 大写 | `tests/test_logistics.py` (3), `e2e/v03.spec.ts` (delivery, print/PDF) |
+| SDS versioning, COA per batch, qualifications & alerts, complaints with batch hold & impact, hold/release rights | `tests/test_quality.py` (3), `e2e/v03.spec.ts` (complaint) |
+| BI reconciles with documents: trends, profitability + drill-down, supplier prices, turnover, valuation at date = stock summary, collections/DSO, salesperson, risk alerts & role filtering | `tests/test_reports.py` (3), `e2e/v03.spec.ts` (drill-down) |
+| Extended ledger invariants: charges ↔ open items, cost-adjustment splits ↔ movements, transfers value-neutral, reservations bounded, virtual warehouse nets to zero | `tests/helpers.check_invariants`; also run against the seeded demo tenant |
+
+Latest results (V0.3): backend `pytest` **80 passed**; frontend Vitest 5 passed; Playwright **11 passed**
+(local Chrome, freshly seeded demo); `npm run build` OK; `alembic check` in sync (12 migrations, each new one
+upgrade/downgrade round-tripped); demo seed passes `check_invariants`; all 50+ UI routes loaded in a browser without
+console errors.
 
 ## Not verified
 - `docker compose up` — Docker is not installed on the development machine; the stack ran on Homebrew PostgreSQL 16 +
@@ -33,35 +43,24 @@ Latest results: backend `pytest` 55 passed; frontend Vitest 5 passed; Playwright
 - GitHub Actions workflow has not run (no remote configured; nothing pushed).
 
 ## Known issues / limitations
-- Allocations cannot be undone individually (void the payment and re-enter). Invoices are records only — no e-invoice
-  platform integration, no line-item goods detail on the invoice.
-- Freight can only be entered when posting the receipt/shipment (no late freight invoices yet).
-- No expense records, quotations, contracts, transfers, stock count workflow, PDF export
-  (browser print only), multi-unit entry.
-- Customer/supplier list computes balances per row (N+1 queries) — fine for hundreds of parties, needs aggregation later.
+- Allocations cannot be undone individually (void the payment and re-enter). Invoices are records only (no e-invoice
+  platform integration).
+- Late-freight in-stock share is approximate for batches fed by several receipts (batch stock is not tracked per receipt);
+  non-traceable consumed share is a period cost, not attributed to orders (D-17).
+- Expired qualifications warn but do not block trading (D-23, provisional). Hazmat/permit checks apply to dispatch only.
+- Reports are computed on request; fine for SME volumes, will need indexes/materialisation for large tenants.
+- Customer/supplier list computes balances per row (N+1); risk alerts compute credit exposure per customer with a limit.
 - Document numbers can have gaps after rolled-back transactions.
 - JWT stored in localStorage; no login rate limiting or password policy yet.
-- Sales users can see receivable balances in the customer list (useful for collection; confirm policy).
-- Order and payment dates default to today in Asia/Shanghai; the backend also uses Asia/Shanghai for "today".
-- Console noise: AntD static `message` theme warning; React 19 `element.ref` warning from a dependency.
-- Main JS chunk ~940 KB (AntD); routes are lazy-loaded.
-- E2E tests create records in the demo tenant on each run and require running servers; not in CI yet. The opening
-  import E2E builds .xlsx files with the backend venv's Python (`CHEMERP_PYTHON` to override).
-- Unused credits (returns, advances) are offset when created; credits that predate later shipments need “冲抵贷项”.
+- Attachments live on local disk (`backend/var/attachments`), must be backed up with the database; no virus scanning.
+- E2E tests add records to the demo tenant; reseed (`python -m app.seed --reset`) before a demonstration.
+- Console noise: AntD static `message` theme warning; React 19 `element.ref` warning from a dependency. Main JS chunk
+  ~1 MB (AntD); routes are lazy-loaded.
+- Docker Compose / GitHub Actions still unexecuted (no Docker on the dev machine, nothing pushed).
 
-## Next priorities
-1. Customer validation session: confirm provisional rules in DECISIONS.md (costing method, tax-inclusive pricing, tolerance,
-   roles, credit policy).
-2. Bank transfers & expense records; late freight allocation.
-3. Delivery note / receipt print templates showing delivered and settled weights; PDF export.
-4. Numbering configuration; quotations and contracts.
-5. Warehouse transfer & stock count; batch hold/expiry; SDS/COA attachments.
-6. Run docker compose + CI on a machine with Docker; add E2E to CI with an ephemeral seeded DB.
-- The browser caches the user's permissions; the app now refreshes them from `/auth/me` on load.
-
-## V0.3 in progress (2026-11-30)
-- Done: late cost adjustments / customer freight / profit split / tolerances / purchaser data access (1fda5c9);
-  inventory control: batches, holds, FEFO, reservations, transfers, counts, trace (cb1b667);
-  inquiries, quotations, supplier quotes, contracts, attachments — backend + API tests only (no UI yet).
-- Next: commercial UI; logistics & print/PDF; chemical documents & complaints (services/quality.py is a stub);
-  BI reports beyond /api/reports/profit-summary; seed data and E2E for the new modules.
+## Next priorities (next phase — not started)
+1. Customer validation session on every *Provisional* rule in DECISIONS.md (tolerances, landed-cost split, permission
+   matrix, qualification blocking, hold rights, VAT assumptions in profit).
+2. Bank transfers & expenses, un-allocate, e-invoice import, period close; backup/restore tooling.
+3. Run docker compose + CI with an ephemeral seeded DB and the Playwright suite.
+4. Performance: aggregate queries for party balances and reports on large data sets.

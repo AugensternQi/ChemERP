@@ -13,11 +13,9 @@ from app.schemas.logistics import DeliveryIn, SignIn, TrackIn
 from app.serialize import row
 from app.services import logistics as lg
 from app.services import pdf, printing
-from app.services.attachments import register
 from app.services.common import get_owned
 
 router = APIRouter(prefix="/api", tags=["logistics"])
-register("delivery", Delivery, "sales:read", "sales:ship")
 
 
 def _out(ctx: Ctx, d: Delivery, full=True) -> dict:

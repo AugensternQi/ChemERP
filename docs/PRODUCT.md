@@ -3,7 +3,7 @@
 ChemERP targets small/medium chemical materials trading, wholesale and distribution companies in China (first customer currently
 on 管家婆云进销存). Goal: a faster, industry-specific operational ERP that can grow into a vertical AI SaaS.
 
-## Implemented in V0.1
+## Implemented in V0.1–V0.2
 - **Platform**: tenant-aware data model, JWT login (企业编码 + 用户名), 6 preset roles, backend permission checks,
   cost/profit visibility, sales record-level visibility, audit log, system settings (tolerance, margin threshold).
 - **Master data**: products (CAS, aliases, brand/manufacturer, grade, spec, purity, base & package units, reference prices,
@@ -32,13 +32,31 @@ on 管家婆云进销存). Goal: a faster, industry-specific operational ERP tha
   receipts/shipments, freight & handling (landed cost allocation; outbound freight in order profit), sales-linked purchasing
   with shortage suggestions, supplier direct shipment (one confirmation posts both sides).
 
-## Planned (prioritised)
-1. Late freight invoices (allocate to already received goods), freight billed to customers, delivery notes with weights.
-2. Bank account transfers; expense records; un-allocate without voiding; invoice import from the e-invoice platform.
-3. Customer-specific price lists; quotations/inquiries; sales & purchase contracts.
-4. Printable templates (delivery note, order, statement) with PDF export; configurable numbering.
-5. Warehouse transfers, stock counting workflow, batch hold/quality status, expiry alerts, product documents (SDS/TDS/COA).
-6. Hard reservation of stock received for a specific sales order.
-7. BI reports: product/customer profitability, salesperson performance, inventory turnover, price trends.
-8. Opening stock / customer / supplier Excel import; data backup/restore tooling; period close.
-9. AI assistance (drafts only, never auto-posting): WeChat message → order draft, document OCR, payment matching suggestions.
+## Added in V0.3
+- **Costs & profit**: late freight/handling after posting (费用补录: in-stock share revalues the batch, sold share → COGS),
+  freight billed to customers (separate receivable), profit shown as 含税价差 / 确认毛利（不含税）/ 运费后贡献 / 回款,
+  configurable quantity tolerances, purchasers see sales demand without prices (采购需求).
+- **Inventory control**: batch master (production/expiry dates, quality hold), FEFO picking, hard reservations (锁库) incl.
+  automatic allocation of sales-linked purchases, warehouse transfers, stock counts (snapshot → count → post 盘盈/盘亏),
+  batch traceability (supplier ← batch → customers, documents, complaints).
+- **Pre-sales & agreements**: customer inquiries (incl. prospects, lost reasons), sales quotations with validity/expiry and
+  conversion to orders, supplier quotations with conversion to purchase orders, sales/purchase contracts (framework or
+  with lines, activation, execution tracking, order linking), file attachments on all key records.
+- **Logistics**: carriers, vehicles (hazmat flag, permits), drivers (qualifications), 运单 per shipment with tracking events,
+  exceptions and proof of delivery (signed quantities, POD scans); dispatch blocked for non-hazmat vehicles carrying
+  hazardous goods or expired permits. Chinese print templates (送货单 with ordered/delivered/settled quantities, 销售订单,
+  采购订单, 报价单, 入库单) and server-side PDF.
+- **Chemical compliance**: SDS/TDS (versioned) and COA (per batch) library, qualifications for suppliers/customers/own
+  company, compliance alerts (expiring certificates & permits, SDS review, missing SDS/COA, batch expiry/holds), quality
+  complaints with batch hold, affected-customer trace, root cause and corrective action.
+- **Business intelligence**: sales trend (booked vs shipped, ex-VAT gross profit), profitability by product / customer /
+  salesperson / category with drill-down to documents, purchase trend, supplier price comparison (history + valid quotes),
+  salesperson performance (revenue, margin, collections, overdue, quote conversion), inventory turnover / stagnant stock,
+  valuation at any date, cash collection & DSO, consolidated operational risk alerts (also on the dashboard).
+
+## Planned (prioritised, next phase — not started)
+1. Customer validation of provisional rules (DECISIONS.md) with real (anonymised) workflows.
+2. Bank transfers, expense records, un-allocate without voiding, e-invoice platform import, period close.
+3. Customer price lists; configurable document numbering and print layouts; e-signature of POD.
+4. Data backup/restore tooling; Docker/CI verification; performance work for large tenants.
+5. AI assistance (drafts only, never auto-posting).

@@ -18,13 +18,21 @@ ERP correctness is non-negotiable. Read docs/DECISIONS.md before changing postin
 
 - Quantities in stock/ledger are BASE units. Order lines also keep unit/factor/unit_qty/entry_price; value any base qty with
   `trade_common.value_of(line, qty)` — never `qty × unit_price` (unit_price is a rounded base price for display).
-- Receipt/shipment `qty` = physical (stock), `settle_qty` = billed. Charges go through `services/charges` (always AP items).
+- Receipt/shipment `qty` = physical (stock), `settle_qty` = billed. Charges go through `services/charges` (payable → AP item,
+  `customer_charges` → AR item). Charges after posting = `services/cost_adjust` (FY document), never edit the receipt.
+- Sales shipments pick batches via `services/stock.allocate_for_sale` (FEFO, skips held/expired, respects reservations);
+  any other outbound that may touch reserved stock must call `stock.check_reservations_intact`.
+- Multi-row balance locks are taken in id order; a PO receipt linked to a sales order locks PO → SO → balances.
+- Profit figures come from `services/profit` (spread / ex-VAT gross profit / contribution); reports are computed from
+  posted documents only (`routers/reports.py`), never stored aggregates.
 - Imports: add a `Spec` in `services/imports.py`; validation must be all-or-nothing and side-effect free.
 
 ## Tenancy & permissions
 - Every business table has `tenant_id`; fetch by id only via `services/common.get_owned` (cross-tenant -> 404).
 - Validate every referenced id (product, warehouse, party, line) belongs to the tenant / parent document.
-- Enforce permissions with `deps.require(...)` in routers; hide cost fields unless `cost:view`.
+- Enforce permissions with `deps.require(...)` in routers; hide cost fields unless `cost:view`, selling prices unless
+  `sales:price`, profit unless `profit:view` (see `routers/trade.sales_excl` / `visible_profit`).
+- Attachments: register new record types in `services/attachments.ENTITIES` (model + read/write permission).
 - Sales record-level visibility: `services/sales.visible_filter` / `get_visible_order`.
 
 ## Workflow

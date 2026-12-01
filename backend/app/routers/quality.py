@@ -10,13 +10,9 @@ from app.routers.util import paginate, run_posting
 from app.schemas.quality import ComplaintActionIn, ComplaintIn, ComplaintUpdateIn, QualificationIn, QualityDocIn
 from app.serialize import row
 from app.services import quality as qs
-from app.services.attachments import register
 from app.services.common import find_by_idem, get_owned
 
 router = APIRouter(prefix="/api/quality", tags=["quality"])
-register("quality_document", QualityDocument, "quality:read", "quality:write")
-register("qualification", Qualification, "quality:read", "quality:write")
-register("complaint", QualityComplaint, "quality:read", "quality:write")
 
 
 def _names(ctx, model, ids):

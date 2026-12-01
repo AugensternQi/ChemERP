@@ -241,6 +241,8 @@ def seed():
             db.commit()
         except Exception:
             db.rollback()
+    from app.seed_v03 import seed_v03
+    seed_v03(db, t, users, prods, sups, custs, whs, accts, shipped_orders)
     db.close()
     print(f"Seeded demo tenant. Login: 企业编码 demo / 用户 admin / 密码 {DEMO_PASSWORD}")
 
