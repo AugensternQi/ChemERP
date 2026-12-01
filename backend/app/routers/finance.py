@@ -20,7 +20,8 @@ from app.services.common import audit, find_by_idem, get_owned
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 
 SOURCE_LABELS = {"purchase_receipt": "采购入库", "purchase_return": "采购退货", "sales_shipment": "销售出库",
-                 "sales_return": "销售退货", "opening": "期初", "opening_void": "期初作废"}
+                 "sales_return": "销售退货", "opening": "期初", "opening_void": "期初作废",
+                 "receipt_charge": "入库费用", "shipment_charge": "出库运费"}
 
 
 def _kind(kind: str) -> str:

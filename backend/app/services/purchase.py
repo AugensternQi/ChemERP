@@ -8,6 +8,7 @@ from app.models import (PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, Purch
 from app.numbers import ZERO, biz_today, line_amount, money, qty as q4
 from app.schemas.trade import PurchaseOrderIn, ReceiptIn, ReturnIn
 from app.services import finance, inventory
+from app.services.charges import allocate_to_lines, post_charges
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
 from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
                                        over_delivery_tolerance, settle_qty_for, value_of)
@@ -86,6 +87,7 @@ def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None) -> tuple[Pu
     ctx.db.add(rc)
     ctx.db.flush()
     total = ZERO
+    built: list[tuple[PurchaseReceiptLine, PurchaseOrderLine]] = []
     for li in sorted(data.lines, key=lambda x: x.order_line_id):
         ol = lines_by_id.get(li.order_line_id)
         if ol is None:
@@ -96,21 +98,30 @@ def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None) -> tuple[Pu
         amt = value_of(ol, settle)  # inventory is valued at what we pay for (settled quantity)
         rl = PurchaseReceiptLine(tenant_id=ctx.tenant_id, receipt_id=rc.id, order_line_id=ol.id,
                                  product_id=ol.product_id, batch_no=(li.batch_no or "").strip(), qty=qty,
-                                 settle_qty=settle, unit_price=ol.unit_price, amount=amt)
+                                 settle_qty=settle, unit_price=ol.unit_price, amount=amt, charge_amount=ZERO)
         ctx.db.add(rl)
-        ctx.db.flush()
-        inventory.post_in(ctx, warehouse_id=wh.id, product_id=ol.product_id, batch_no=rl.batch_no, qty=qty,
-                          amount=amt, move_type="purchase_in", source_type="purchase_receipt", source_id=rc.id,
-                          source_line_id=rl.id, doc_no=rc.doc_no, biz_date=d, partner_name=sup.name)
+        built.append((rl, ol))
         ol.received_qty += qty
         ol.settled_qty += settle
         total += amt
+    ctx.db.flush()
+    # freight / handling: payable to the carrier (default: goods supplier), allocated into inventory cost
+    charges = post_charges(ctx, doc_type="purchase_receipt", doc=rc, charges=data.charges,
+                           default_supplier_id=po.supplier_id, order_id=po.id, order_doc_no=po.doc_no, biz_date=d)
+    for (rl, _), share in zip(built, allocate_to_lines(charges, [b[0] for b in built])):
+        rl.charge_amount = share
+    rc.charge_amount = money(sum((c.amount for c in charges), ZERO))
+    for rl, ol in built:
+        inventory.post_in(ctx, warehouse_id=wh.id, product_id=ol.product_id, batch_no=rl.batch_no, qty=rl.qty,
+                          amount=rl.amount + rl.charge_amount, move_type="purchase_in", source_type="purchase_receipt",
+                          source_id=rc.id, source_line_id=rl.id, doc_no=rc.doc_no, biz_date=d, partner_name=sup.name)
     rc.total_amount = money(total)
     finance.create_open_item(ctx, kind="AP", supplier_id=po.supplier_id, source_type="purchase_receipt",
                              source_id=rc.id, doc_no=rc.doc_no, order_id=po.id, order_doc_no=po.doc_no,
                              biz_date=d, terms_days=sup.payment_terms_days, amount=total)
     po.status = fulfil_status(po.lines, "received_qty")
-    audit(ctx, "post", "purchase_receipt", rc.id, f"采购入库 {sup.name} ¥{rc.total_amount}（订单 {po.doc_no}）",
+    audit(ctx, "post", "purchase_receipt", rc.id, f"采购入库 {sup.name} ¥{rc.total_amount}（订单 {po.doc_no}）"
+          + (f"，费用 ¥{rc.charge_amount}" if rc.charge_amount else ""),
           rc.doc_no)
     return rc, True
 

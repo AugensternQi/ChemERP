@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import or_, select
 
 from app.deps import Ctx, idempotency_key, require
-from app.models import (Customer, Product, PurchaseOrder, PurchaseReceipt, PurchaseReceiptLine, PurchaseReturn,
+from app.models import (Customer, DocCharge, Product, PurchaseOrder, PurchaseReceipt, PurchaseReceiptLine, PurchaseReturn,
                         PurchaseReturnLine, SalesOrder, SalesReturn, SalesReturnLine, SalesShipment,
                         SalesShipmentLine, Supplier, User, Warehouse)
 from app.routers.util import paginate, run_posting
@@ -17,7 +17,7 @@ from app.services.common import find_by_idem, get_owned
 
 router = APIRouter(prefix="/api", tags=["trade"])
 
-SALES_COST_FIELDS = {"ref_unit_cost", "cost_amount", "expected_cost"}
+SALES_COST_FIELDS = {"ref_unit_cost", "cost_amount", "expected_cost", "charge_amount"}
 
 
 def _names(ctx: Ctx, model, ids) -> dict:
@@ -47,6 +47,18 @@ def _line_rows(ctx: Ctx, lines, exclude=frozenset()):
         if not hasattr(l, "unit_factor"):  # document lines (receipts, shipments, returns) are in base units
             extra["unit"] = p.base_unit
         out.append(row(l, exclude=exclude, **extra))
+    return out
+
+
+def _charges(ctx: Ctx, doc_type: str, doc_ids: list[int]) -> dict[int, list]:
+    from app.services.charges import charge_label
+    if not doc_ids:
+        return {}
+    out: dict[int, list] = {}
+    for c, name in ctx.db.execute(select(DocCharge, Supplier.name).join(Supplier, Supplier.id == DocCharge.supplier_id)
+                                  .where(DocCharge.tenant_id == ctx.tenant_id, DocCharge.doc_type == doc_type,
+                                         DocCharge.doc_id.in_(doc_ids)).order_by(DocCharge.id)).all():
+        out.setdefault(c.doc_id, []).append(row(c, supplier_name=name, type_label=charge_label(c.charge_type)))
     return out
 
 
@@ -89,12 +101,13 @@ def _po_detail(ctx: Ctx, po: PurchaseOrder) -> dict:
                                                           PurchaseReturn.tenant_id == ctx.tenant_id)
                              .order_by(PurchaseReturn.id)).scalars().all()
     whs = _names(ctx, Warehouse, [r.warehouse_id for r in receipts])
+    chg = _charges(ctx, "purchase_receipt", [r.id for r in receipts])
     users = _names(ctx, User, [po.created_by, po.approved_by])
     sup = ctx.db.get(Supplier, po.supplier_id)
     return row(po, supplier_name=sup.name, created_by_name=users.get(po.created_by),
                approved_by_name=users.get(po.approved_by), lines=_line_rows(ctx, po.lines),
-               receipts=[row(r, warehouse_name=whs.get(r.warehouse_id), lines=_line_rows(ctx, r.lines))
-                         for r in receipts],
+               receipts=[row(r, warehouse_name=whs.get(r.warehouse_id), lines=_line_rows(ctx, r.lines),
+                             charges=chg.get(r.id, [])) for r in receipts],
                returns=[row(r, lines=_line_rows(ctx, r.lines)) for r in returns])
 
 
@@ -219,16 +232,18 @@ def _so_detail(ctx: Ctx, so: SalesOrder) -> dict:
                                                        SalesReturn.tenant_id == ctx.tenant_id)
                              .order_by(SalesReturn.id)).scalars().all()
     whs = _names(ctx, Warehouse, [s.warehouse_id for s in shipments])
+    chg = _charges(ctx, "sales_shipment", [s.id for s in shipments]) if ctx.can("cost:view") else {}
     users = _names(ctx, User, [so.created_by, so.approved_by, so.salesperson_id])
     cust = ctx.db.get(Customer, so.customer_id)
     profit = ss.order_profit(ctx, so)
     if not ctx.can("cost:view"):
         profit = {k: v for k, v in profit.items() if k in ("order_amount", "shipped_amount", "returned_amount",
+                                                           "invoiced_amount", "uninvoiced_amount",
                                                            "revenue", "received_amount", "outstanding_amount")}
     return row(so, exclude=excl, customer_name=cust.name, created_by_name=users.get(so.created_by),
                approved_by_name=users.get(so.approved_by), salesperson_name=users.get(so.salesperson_id),
                lines=_line_rows(ctx, so.lines, excl),
-               shipments=[row(s, exclude=excl, warehouse_name=whs.get(s.warehouse_id),
+               shipments=[row(s, exclude=excl, warehouse_name=whs.get(s.warehouse_id), charges=chg.get(s.id, []),
                               lines=_line_rows(ctx, s.lines, excl)) for s in shipments],
                returns=[row(r, exclude=excl, lines=_line_rows(ctx, r.lines, excl)) for r in returns],
                profit=row_profit(profit))

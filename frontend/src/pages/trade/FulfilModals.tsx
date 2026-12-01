@@ -1,4 +1,5 @@
-import { Alert, DatePicker, Form, Input, Modal, Select, Table, Tooltip, message, Row, Col } from 'antd'
+import { Alert, Button, DatePicker, Form, Input, Modal, Select, Space, Table, Tooltip, message, Row, Col } from 'antd'
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { http, newIdemKey, notifyError } from '../../api/client'
@@ -28,6 +29,7 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
   const qc = useQueryClient()
   const [form] = Form.useForm()
   const [rows, setRows] = useState<any[]>([])
+  const [charges, setCharges] = useState<any[]>([])
   const [saving, setSaving] = useState(false)
   const key = useRef(newIdemKey())
   const wh = Form.useWatch('warehouse_id', form)
@@ -38,6 +40,7 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
     if (!open) return
     key.current = newIdemKey()
     form.resetFields()
+    setCharges([])
     form.setFieldsValue({ biz_date: bizToday(), delivery_address: order.delivery_address })
     setRows(order.lines.map((l: any) => {
       const remain = sub(l.qty, l[doneField])
@@ -47,6 +50,7 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
   }, [open])
   useEffect(() => { if (open && whs?.items?.length && !form.getFieldValue('warehouse_id')) form.setFieldValue('warehouse_id', whs.items[0].id) }, [open, whs])
 
+  const upc = (k: string, patch: any) => setCharges((cs) => cs.map((c) => (c.k === k ? { ...c, ...patch } : c)))
   const submit = async () => {
     const v = await form.validateFields()
     const lines = rows.filter((r) => r.input && cmp(r.input, 0) > 0)
@@ -56,11 +60,15 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
       const ok = await new Promise((res) => Modal.confirm({ title: '部分明细未填写批号', content: '化工品建议按批号入库以便追溯，是否继续？', onOk: () => res(true), onCancel: () => res(false) }))
       if (!ok) return
     }
+    const chg = charges.filter((c) => c.amount)
+    if (chg.some((c) => !/^\d+(\.\d{1,2})?$/.test(c.amount) || Number(c.amount) <= 0)) return message.error('费用金额无效')
+    if (kind === 'sales' && chg.some((c) => !c.supplier_id)) return message.error('出库运费请选择承运商')
     setSaving(true)
     try {
       // inputs are in the order line's unit; the API takes base-unit quantities
       const body = { ...v, biz_date: toApiDate(v.biz_date), lines: lines.map((r) => ({
-        order_line_id: r.id, qty: mul(r.input, r.unit_factor, 4), settle_qty: r.settle ? mul(r.settle, r.unit_factor, 4) : undefined, batch_no: r.batch_no })) }
+        order_line_id: r.id, qty: mul(r.input, r.unit_factor, 4), settle_qty: r.settle ? mul(r.settle, r.unit_factor, 4) : undefined, batch_no: r.batch_no })),
+        charges: chg.map((c) => ({ charge_type: c.charge_type, amount: c.amount, supplier_id: c.supplier_id, allocate_by: c.allocate_by })) }
       const url = kind === 'sales' ? `/sales-orders/${order.id}/shipments` : `/purchase-orders/${order.id}/receipts`
       const { data } = await http.post(url, body, { headers: { 'Idempotency-Key': key.current } })
       message.success(`${kind === 'sales' ? '出库' : '入库'}成功：${data.doc_no}`)
@@ -106,6 +114,24 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
             ? <Input size="small" placeholder="供应商批号/入库批号" value={r.batch_no} onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: e.target.value.trim() || undefined } : x)))} />
             : <BatchSelect productId={r.product_id} warehouseId={wh} value={r.batch_no} onChange={(b) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: b } : x)))} /> },
         ]} />
+      <div className="charges-box">
+        <Space style={{ marginBottom: 6 }}>
+          <b>{kind === 'sales' ? '出库费用' : '入库费用'}</b>
+          <span className="muted small">{kind === 'sales' ? '我方承担的运费等，计入订单成本（减少毛利），并生成对承运商的应付' : '运费/装卸费按金额或数量分摊进库存成本，并生成应付（默认给本供应商，可选承运商）'}</span>
+          <Button size="small" icon={<PlusOutlined />} onClick={() => setCharges((cs) => [...cs, { k: newIdemKey(), charge_type: 'freight', amount: '', allocate_by: 'amount', supplier_id: undefined }])}>添加费用</Button>
+        </Space>
+        {charges.length > 0 && (
+          <Table<any> size="small" rowKey="k" pagination={false} dataSource={charges} columns={[
+            { title: '类型', width: 110, render: (_, c) => <Select size="small" style={{ width: 100 }} value={c.charge_type} onChange={(v) => upc(c.k, { charge_type: v })}
+              options={[{ value: 'freight', label: '运费' }, { value: 'handling', label: '装卸费' }, { value: 'other', label: '其他' }]} /> },
+            { title: '金额', width: 130, render: (_, c) => <Input size="small" prefix="¥" value={c.amount} onChange={(e) => upc(c.k, { amount: e.target.value.trim() })} /> },
+            { title: kind === 'sales' ? '承运商（供应商）' : '收款方（默认本供应商）', render: (_, c) => <EntitySelect kind="suppliers" size="small" allowClear style={{ width: 240 }} value={c.supplier_id} onChange={(id) => upc(c.k, { supplier_id: id })} /> },
+            ...(kind === 'purchase' ? [{ title: '分摊方式', width: 130, render: (_: any, c: any) => <Select size="small" style={{ width: 110 }} value={c.allocate_by} onChange={(v) => upc(c.k, { allocate_by: v })}
+              options={[{ value: 'amount', label: '按金额' }, { value: 'qty', label: '按数量' }]} /> }] : []),
+            { title: '', width: 40, render: (_, c) => <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => setCharges((cs) => cs.filter((x) => x.k !== c.k))} /> },
+          ]} />
+        )}
+      </div>
     </Modal>
   )
 }

@@ -60,7 +60,7 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
 
     def sales_between(d1, d2):
         s = db.execute(select(func.coalesce(func.sum(SalesShipment.total_amount), 0),
-                              func.coalesce(func.sum(SalesShipment.cost_amount), 0))
+                              func.coalesce(func.sum(SalesShipment.cost_amount + SalesShipment.charge_amount), 0))
                        .where(SalesShipment.tenant_id == tid, SalesShipment.biz_date.between(d1, d2))).one()
         r = db.execute(select(func.coalesce(func.sum(SalesReturn.total_amount), 0),
                               func.coalesce(func.sum(SalesReturn.cost_amount), 0))
@@ -95,7 +95,8 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
     # 30-day daily trend
     start = today - timedelta(days=29)
     daily = dict((d, (a, c)) for d, a, c in db.execute(
-        select(SalesShipment.biz_date, func.sum(SalesShipment.total_amount), func.sum(SalesShipment.cost_amount))
+        select(SalesShipment.biz_date, func.sum(SalesShipment.total_amount),
+               func.sum(SalesShipment.cost_amount + SalesShipment.charge_amount))
         .where(SalesShipment.tenant_id == tid, SalesShipment.biz_date >= start).group_by(SalesShipment.biz_date)).all())
     trend = []
     for i in range(30):

@@ -88,6 +88,7 @@ class PurchaseReceipt(_PostedDocMixin, Base):
     order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_orders.id"), nullable=False, index=True)
     supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False, index=True)
     warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
+    charge_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"), server_default="0")
     lines: Mapped[list["PurchaseReceiptLine"]] = relationship(order_by="PurchaseReceiptLine.id")
 
 
@@ -107,6 +108,8 @@ class PurchaseReceiptLine(IdMixin, TenantMixin, Base):
     settle_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, server_default="0")
     unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    # Allocated freight/handling (landed cost). Inventory value of the line = amount + charge_amount.
+    charge_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"), server_default="0")
     returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
 
 
@@ -182,6 +185,8 @@ class SalesShipment(_PostedDocMixin, Base):
     customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"), nullable=False, index=True)
     warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
     cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    # Outbound freight etc. paid by us: reduces order gross profit, does not touch inventory.
+    charge_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"), server_default="0")
     delivery_address: Mapped[str | None] = mapped_column(String(300))
     carrier: Mapped[str | None] = mapped_column(String(100))
     vehicle_no: Mapped[str | None] = mapped_column(String(30))
@@ -232,3 +237,24 @@ class SalesReturnLine(IdMixin, TenantMixin, Base):
     unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+
+
+CHARGE_TYPES = {"freight": "运费", "handling": "装卸费", "other": "其他费用"}
+
+
+class DocCharge(IdMixin, TenantMixin, Base):
+    """Additional cost on a posted receipt/shipment (freight, handling). Creates an AP open item to the payee."""
+    __tablename__ = "doc_charges"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_doc_charge_amount_pos"),
+        CheckConstraint("doc_type IN ('purchase_receipt','sales_shipment')", name="ck_doc_charge_doc_type"),
+        CheckConstraint("allocate_by IN ('amount','qty','none')", name="ck_doc_charge_alloc"),
+    )
+    doc_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    doc_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    charge_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    allocate_by: Mapped[str] = mapped_column(String(10), nullable=False, default="amount")
+    remark: Mapped[str | None] = mapped_column(String(300))
+    item_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("open_items.id"))

@@ -14,6 +14,8 @@ test('ton-based purchase with delivered vs settled quantity', async ({ page }) =
   await page.getByPlaceholder(/名称/).fill('HG-0003')
   await page.getByPlaceholder(/名称/).press('Enter')
   const prow = page.locator('.ant-table-row').filter({ hasText: 'HG-0003' })
+  await expect(prow).toBeVisible()
+  await expect(page.locator('.ant-table-row')).toHaveCount(1)
   if (!(await prow.getByText('吨', { exact: true }).count())) {
     await prow.getByText('换算').click()
     await page.getByRole('button', { name: /吨 \(1000kg\)/ }).click()
@@ -50,6 +52,8 @@ test('ton-based purchase with delivered vs settled quantity', async ({ page }) =
   await r.locator('input').nth(0).fill('2.01')   // actual weighed
   await r.locator('input').nth(1).fill('2')      // supplier settles 2 t
   await r.getByPlaceholder('供应商批号/入库批号').fill(`T${Date.now().toString().slice(-6)}`)
+  await dlg.getByRole('button', { name: /添加费用/ }).click()
+  await dlg.locator('.charges-box .ant-input-affix-wrapper input').fill('200')
   await dlg.getByRole('button', { name: '确认入库' }).click()
   await expect(page.getByText(/入库成功/)).toBeVisible()
   await page.locator('.ant-table-row-expand-icon').first().click()
@@ -57,4 +61,6 @@ test('ton-based purchase with delivered vs settled quantity', async ({ page }) =
   await expect(sub).toContainText('2,010')
   await expect(sub).toContainText('2,000')
   await expect(sub).toContainText('¥12,800.00')
+  await expect(sub).toContainText('¥200.00')  // freight allocated into the line's cost
+  await expect(page.locator('main')).toContainText('运费 ¥200.00')
 })

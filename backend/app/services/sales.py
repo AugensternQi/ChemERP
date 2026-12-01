@@ -9,6 +9,7 @@ from app.models import (Allocation, Customer, OpenItem, Product, SalesOrder, Sal
 from app.numbers import ZERO, D, biz_today, line_amount, money, price, qty as q4
 from app.schemas.trade import ReturnIn, SalesOrderIn, ShipmentIn
 from app.services import finance, inventory
+from app.services.charges import post_charges
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
 from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
                                        over_delivery_tolerance, settle_qty_for, split_amounts, value_of)
@@ -172,6 +173,9 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None) -> tuple[Sale
         ol.settled_qty += settle
         ol.shipped_qty += qty
     sh.total_amount, sh.cost_amount = money(total), money(cost)
+    charges = post_charges(ctx, doc_type="sales_shipment", doc=sh, charges=data.charges, default_supplier_id=None,
+                           order_id=None, order_doc_no=so.doc_no, biz_date=d)
+    sh.charge_amount = money(sum((c.amount for c in charges), ZERO))
     finance.create_open_item(ctx, kind="AR", customer_id=so.customer_id, source_type="sales_shipment",
                              source_id=sh.id, doc_no=sh.doc_no, order_id=so.id, order_doc_no=so.doc_no,
                              biz_date=d, terms_days=cust.payment_terms_days, amount=total)
@@ -237,8 +241,9 @@ def return_goods(ctx: Ctx, shipment_id: int, data: ReturnIn, idem: str | None) -
 
 
 def order_profit(ctx: Ctx, so: SalesOrder) -> dict:
-    ship_amt, ship_cost = ctx.db.execute(
-        select(func.coalesce(func.sum(SalesShipment.total_amount), 0), func.coalesce(func.sum(SalesShipment.cost_amount), 0))
+    ship_amt, ship_cost, ship_charges = ctx.db.execute(
+        select(func.coalesce(func.sum(SalesShipment.total_amount), 0), func.coalesce(func.sum(SalesShipment.cost_amount), 0),
+               func.coalesce(func.sum(SalesShipment.charge_amount), 0))
         .where(SalesShipment.order_id == so.id, SalesShipment.tenant_id == ctx.tenant_id)).one()
     ret_amt, ret_cost = ctx.db.execute(
         select(func.coalesce(func.sum(SalesReturn.total_amount), 0), func.coalesce(func.sum(SalesReturn.cost_amount), 0))
@@ -253,7 +258,8 @@ def order_profit(ctx: Ctx, so: SalesOrder) -> dict:
         select(func.coalesce(func.sum(OpenItem.invoiced_amount), 0)).where(*item_scope)).scalar_one()
     revenue = money(D(ship_amt) - D(ret_amt))
     cost = money(D(ship_cost) - D(ret_cost))
-    profit = revenue - cost
+    freight = money(ship_charges)
+    profit = revenue - cost - freight
     exp_profit = so.total_amount - so.expected_cost
     t = ctx.db.get(Tenant, ctx.tenant_id)
     threshold = D((t.settings or {}).get("low_margin_threshold", "0.05"))
@@ -263,7 +269,7 @@ def order_profit(ctx: Ctx, so: SalesOrder) -> dict:
         "order_amount": so.total_amount, "expected_cost": so.expected_cost, "expected_profit": money(exp_profit),
         "expected_margin": None if exp_margin is None else round(exp_margin, 4),
         "shipped_amount": money(ship_amt), "returned_amount": money(ret_amt), "revenue": revenue,
-        "cost": cost, "gross_profit": money(profit), "margin": None if margin is None else round(margin, 4),
+        "cost": cost, "freight": freight, "gross_profit": money(profit), "margin": None if margin is None else round(margin, 4),
         "received_amount": money(received), "outstanding_amount": money(outstanding),
         "invoiced_amount": money(invoiced), "uninvoiced_amount": money(revenue - D(invoiced)),
         "low_margin": (margin is not None and margin < threshold) or (exp_margin is not None and exp_margin < threshold),

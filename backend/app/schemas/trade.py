@@ -40,11 +40,22 @@ class FulfilLineIn(BaseModel):
     batch_no: str | None = Field(default=None, max_length=60)
 
 
+class ChargeIn(BaseModel):
+    """Freight/handling on a receipt (allocated into inventory cost) or a shipment (reduces order profit).
+    supplier_id = who bills it (carrier). Receipts default to the goods supplier."""
+    charge_type: str = Field(default="freight", pattern="^(freight|handling|other)$")
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+    supplier_id: int | None = None
+    allocate_by: str = Field(default="amount", pattern="^(amount|qty)$")
+    remark: str | None = Field(default=None, max_length=300)
+
+
 class ReceiptIn(BaseModel):
     warehouse_id: int
     biz_date: date | None = None
     remark: str | None = None
     lines: list[FulfilLineIn] = Field(min_length=1)
+    charges: list[ChargeIn] = Field(default_factory=list, max_length=20)
 
 
 class ShipmentIn(ReceiptIn):

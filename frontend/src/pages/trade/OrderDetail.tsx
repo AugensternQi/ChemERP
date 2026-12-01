@@ -81,6 +81,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
               <Descriptions size="small" column={2} style={{ marginTop: 8 }}>
                 <Descriptions.Item label="出库收入"><Money v={p.revenue} /></Descriptions.Item>
                 <Descriptions.Item label="出库成本"><Money v={p.cost} /></Descriptions.Item>
+                {p.freight !== undefined && cmp(p.freight, 0) !== 0 && <Descriptions.Item label="出库运费"><Money v={p.freight} /></Descriptions.Item>}
                 <Descriptions.Item label="已收款"><Money v={p.received_amount} /></Descriptions.Item>
                 <Descriptions.Item label="未收款"><Money v={p.outstanding_amount} color /></Descriptions.Item>
                 <Descriptions.Item label="已开票"><Money v={p.invoiced_amount} /></Descriptions.Item>
@@ -125,6 +126,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
                   { title: isSales ? '实发数量' : '实收数量', render: (_, l) => <Qty v={l.qty} unit={l.unit} /> },
                   { title: '结算数量', render: (_, l) => <span className={cmp(l.settle_qty, l.qty) !== 0 ? 'warn-text' : ''}><Qty v={l.settle_qty} unit={l.unit} /></span> },
                   { title: '金额', dataIndex: 'amount', render: (v) => <Money v={v} /> },
+                  ...(!isSales ? [{ title: '分摊费用', dataIndex: 'charge_amount', render: (v: string) => (cmp(v, 0) ? <Money v={v} /> : '-') }] : []),
                   ...(l0(d).cost_amount !== undefined ? [{ title: '成本', dataIndex: 'cost_amount', render: (v: string) => <Money v={v} /> }] : []),
                   { title: '已退', dataIndex: 'returned_qty', render: (v) => <Qty v={v} /> },
                 ]} />) }}
@@ -133,6 +135,8 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
                 { title: '日期', dataIndex: 'biz_date' },
                 { title: '仓库', dataIndex: 'warehouse_name' },
                 { title: '金额', dataIndex: 'total_amount', render: (v) => <Money v={v} /> },
+                { title: '费用', key: 'charges', render: (_: any, d: any) => (d.charges ?? []).map((c: any) => (
+                  <Tag key={c.id} title={`${c.supplier_name}${c.allocate_by !== 'none' ? (c.allocate_by === 'qty' ? ' · 按数量分摊' : ' · 按金额分摊') : ''}`}>{c.type_label} ¥{fmt(c.amount)}</Tag>)) },
                 ...(isSales && docs[0]?.cost_amount !== undefined ? [{ title: '成本', dataIndex: 'cost_amount', render: (v: string) => <Money v={v} /> }] : []),
                 ...(isSales ? [{ title: '物流', render: (_: any, d: any) => [d.carrier, d.vehicle_no, d.driver].filter(Boolean).join(' / ') || '-' }] : []),
                 { title: '', render: (_, d) => can(returnPerm) && <a onClick={() => setRetDoc(d)}>退货</a> },
