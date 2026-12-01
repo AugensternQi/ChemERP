@@ -67,7 +67,7 @@ export default function OrderForm({ kind }: { kind: Kind }) {
     if (!src) return
     if (id && src.status !== 'draft') { message.warning('只有草稿可以修改'); nav(`${K.base}/${id}`, { replace: true }) }
     form.setFieldsValue({
-      [K.party]: src[K.party], remark: src.remark, delivery_address: src.delivery_address, salesperson_id: src.salesperson_id,
+      [K.party]: src[K.party], remark: src.remark, contract_id: id ? src.contract_id : undefined, delivery_address: src.delivery_address, salesperson_id: src.salesperson_id,
       order_date: id ? dayjs(src.order_date) : bizToday(),
       ...(src.delivery_date && id ? { delivery_date: dayjs(src.delivery_date) } : {}),
       ...(src.expected_date && id ? { expected_date: dayjs(src.expected_date) } : {}),
@@ -98,7 +98,7 @@ export default function OrderForm({ kind }: { kind: Kind }) {
       if (!decOk(l.unit_price)) return message.error(`第${i + 1}行单价无效`)
     }
     const body: any = {
-      [K.party]: v[K.party], remark: v.remark, order_date: toApiDate(v.order_date),
+      [K.party]: v[K.party], remark: v.remark, order_date: toApiDate(v.order_date), contract_id: v.contract_id ?? null,
       lines: filled.map((l) => ({ product_id: l.product_id, unit: l.unit, qty: l.qty, unit_price: l.unit_price, remark: l.remark })),
     }
     if (kind === 'sales') Object.assign(body, { delivery_date: toApiDate(v.delivery_date), delivery_address: v.delivery_address, salesperson_id: v.salesperson_id })
@@ -151,6 +151,7 @@ export default function OrderForm({ kind }: { kind: Kind }) {
             </>) : (
               <Col xs={12} md={4}><Form.Item name="expected_date" label="预计到货"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
             )}
+            <Col xs={24} md={8}><Form.Item name="contract_id" label="依据合同"><ContractSelect kind={kind} partyId={partyId} /></Form.Item></Col>
             <Col xs={24} md={kind === 'sales' ? 8 : 8}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
           </Row>
           {party?.credit_limit && cmp(party.credit_limit, 0) > 0 && (
@@ -205,4 +206,11 @@ export default function OrderForm({ kind }: { kind: Kind }) {
       </Card>
     </div>
   )
+}
+
+function ContractSelect({ kind, partyId, value, onChange }: { kind: Kind; partyId?: number; value?: number; onChange?: (v?: number) => void }) {
+  const { data } = useQuery({ queryKey: ['/contracts', 'active', kind, partyId], enabled: !!partyId,
+    queryFn: async () => (await http.get('/contracts', { params: { kind, status: 'active', page_size: 100 } })).data })
+  const opts = (data?.items ?? []).filter((c: any) => c.party_id === partyId).map((c: any) => ({ value: c.id, label: `${c.contract_no || c.doc_no} ${c.title}` }))
+  return <Select allowClear placeholder={opts.length ? '可选' : '无生效合同'} value={value} onChange={onChange} options={opts} />
 }

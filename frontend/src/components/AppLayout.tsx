@@ -17,10 +17,13 @@ interface Item { key: string; label: string; perm?: string; icon?: React.ReactNo
 const MENU: Item[] = [
   { key: '/', label: '工作台', icon: <DashboardOutlined />, perm: 'dashboard:view' },
   { key: 'sales', label: '销售管理', icon: <ShopOutlined />, perm: 'sales:read', children: [
+    { key: '/sales/inquiries', label: '客户询价' }, { key: '/sales/quotations', label: '销售报价', perm: 'sales:price' },
+    { key: '/sales/contracts', label: '销售合同', perm: 'sales:price' },
     { key: '/sales/orders', label: '销售订单' }, { key: '/sales/shipments', label: '销售出库单' },
     { key: '/sales/returns', label: '销售退货单' }] },
   { key: 'purchase', label: '采购管理', icon: <ShoppingCartOutlined />, perm: 'purchase:read', children: [
-    { key: '/purchase/demand', label: '采购需求（以销定采）' },
+    { key: '/purchase/demand', label: '采购需求（以销定采）' }, { key: '/purchase/quotes', label: '供应商报价', perm: 'cost:view' },
+    { key: '/purchase/contracts', label: '采购合同' },
     { key: '/purchase/orders', label: '采购订单' }, { key: '/purchase/receipts', label: '采购入库单' },
     { key: '/purchase/returns', label: '采购退货单' }, { key: '/purchase/cost-adjustments', label: '费用补录单', perm: 'charge:write' }] },
   { key: 'inventory', label: '库存管理', icon: <DatabaseOutlined />, perm: 'inventory:read', children: [

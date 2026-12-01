@@ -12,6 +12,7 @@ import { FulfilModal, ReturnModal } from './FulfilModals'
 import { DirectShipModal, LinkedPOs, ProcurementModal } from './procurement'
 import { CostAdjustModal } from './CostAdjustModal'
 import { ReserveModal } from '../inventory/stock'
+import { Attachments } from '../../components/Attachments'
 import { KIND, type Kind } from './OrderForm'
 
 export default function OrderDetail({ kind }: { kind: Kind }) {
@@ -177,6 +178,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
               { title: '明细', render: (_, r) => r.lines.map((l: any) => <Tag key={l.id}>{l.product_name} {Number(l.qty)}{l.unit}</Tag>) },
             ]} />) },
           ...(isSales ? [{ key: 'resv', label: '锁库', children: <OrderReservations soId={o.id} /> }] : []),
+          { key: 'att', label: '附件', children: <Attachments entityType={isSales ? 'sales_order' : 'purchase_order'} entityId={o.id} canWrite={can(K.write)} /> },
         ]} />
       </Card>
       <FulfilModal kind={kind} order={o} open={fulfil} onClose={() => setFulfil(false)} />

@@ -102,3 +102,5 @@ body { color: var(--ink); background: #f3f5f7; -webkit-font-smoothing: antialias
 .voided, .voided .num { text-decoration: line-through; color: var(--muted) !important; }
 .invoice-total { display: flex; justify-content: flex-end; gap: 24px; align-items: center; padding: 12px 4px 0; }
 .charges-box { margin-top: 12px; padding: 10px; background: #fafbfc; border: 1px dashed var(--line); border-radius: 6px; }
+
+.attach-row { display: flex; gap: 8px; align-items: center; padding: 3px 0; }

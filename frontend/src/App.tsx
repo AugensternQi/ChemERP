@@ -29,6 +29,10 @@ const AuditLogs = L(() => import('./pages/system'), 'AuditLogs')
 const Settings = L(() => import('./pages/system'), 'Settings')
 const DataImports = L(() => import('./pages/system/imports'))
 const Demand = L(() => import('./pages/trade/demand'))
+const Inquiries = L(() => import('./pages/commercial'), 'Inquiries')
+const Quotations = L(() => import('./pages/commercial'), 'Quotations')
+const SupplierQuotes = L(() => import('./pages/commercial'), 'SupplierQuotes')
+const Contracts = L(() => import('./pages/commercial'), 'Contracts')
 const Batches = L(() => import('./pages/inventory/stock'), 'Batches')
 const Transfers = L(() => import('./pages/inventory/stock'), 'Transfers')
 const Counts = L(() => import('./pages/inventory/stock'), 'Counts')
@@ -62,6 +66,11 @@ export default function App() {
         <Route path="sales/orders/new" element={<OrderForm kind="sales" key="so-new" />} />
         <Route path="sales/orders/:id" element={<OrderDetail kind="sales" key="so-d" />} />
         <Route path="sales/orders/:id/edit" element={<OrderForm kind="sales" key="so-e" />} />
+        <Route path="sales/inquiries" element={<Inquiries />} />
+        <Route path="sales/quotations" element={<Quotations />} />
+        <Route path="sales/contracts" element={<Contracts kind="sales" key="ctr-s" />} />
+        <Route path="purchase/quotes" element={<SupplierQuotes />} />
+        <Route path="purchase/contracts" element={<Contracts kind="purchase" key="ctr-p" />} />
         <Route path="sales/shipments" element={<DocList kind="sales" type="fulfil" key="ssh" />} />
         <Route path="sales/returns" element={<DocList kind="sales" type="return" key="srt" />} />
         <Route path="purchase/orders" element={<OrderList kind="purchase" key="po" />} />
