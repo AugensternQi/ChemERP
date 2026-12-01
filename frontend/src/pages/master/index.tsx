@@ -5,6 +5,21 @@ import { cmp } from '../../utils/decimal'
 import { fmtDate, dayjs } from '../../utils/date'
 import { ACCOUNT_TYPES } from '../../utils/labels'
 import { MasterPage } from './MasterPage'
+import { useState } from 'react'
+import { UnitsEditor } from '../../components/units'
+import { useCan } from '../../store/auth'
+
+function ProductUnitsCell({ product }: { product: any }) {
+  const [open, setOpen] = useState(false)
+  const can = useCan()
+  return (
+    <span onClick={(e) => e.stopPropagation()}>
+      {(product.units ?? []).map((u: any) => <Tag key={u.unit} variant="filled" title={u.base ? '基本单位' : `1${u.unit}=${Number(u.factor)}${product.base_unit}`}>{u.unit}</Tag>)}
+      {can('product:write') && <a className="small" onClick={() => setOpen(true)}>换算</a>}
+      <UnitsEditor product={product} open={open} onClose={() => setOpen(false)} />
+    </span>
+  )
+}
 
 export function Products() {
   return (
@@ -22,7 +37,7 @@ export function Products() {
         { title: '等级', dataIndex: 'grade', key: 'grade' },
         { title: '规格', dataIndex: 'spec', key: 'spec' },
         { title: '含量', dataIndex: 'purity', key: 'purity' },
-        { title: '包装', key: 'pkg', render: (_, r) => r.package_unit ? `${Number(r.package_size)}${r.base_unit}/${r.package_unit}` : '-' },
+        { title: '单位', key: 'units', render: (_, r) => <ProductUnitsCell product={r} /> },
         { title: '参考进价', dataIndex: 'purchase_price', key: 'purchase_price', align: 'right', render: (v) => v && <Money v={v} /> },
         { title: '参考售价', dataIndex: 'sale_price', key: 'sale_price', align: 'right', render: (v) => v && <Money v={v} /> },
         { title: '当前库存', dataIndex: 'stock_qty', key: 'stock_qty', align: 'right', render: (v, r) => (

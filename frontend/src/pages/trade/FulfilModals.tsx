@@ -1,10 +1,10 @@
-import { Alert, DatePicker, Form, Input, Modal, Select, Table, message, Row, Col } from 'antd'
+import { Alert, DatePicker, Form, Input, Modal, Select, Table, Tooltip, message, Row, Col } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { http, newIdemKey, notifyError } from '../../api/client'
 import { EntitySelect } from '../../components/EntitySelect'
 import { Qty, packageHint } from '../../components/common'
-import { cmp, fmtQty, sub } from '../../utils/decimal'
+import { cmp, div, fmtQty, mul, sub } from '../../utils/decimal'
 import { bizToday, dayjs, toApiDate } from '../../utils/date'
 import type { Kind } from './OrderForm'
 
@@ -41,7 +41,8 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
     form.setFieldsValue({ biz_date: bizToday(), delivery_address: order.delivery_address })
     setRows(order.lines.map((l: any) => {
       const remain = sub(l.qty, l[doneField])
-      return { ...l, remain, input: cmp(remain, 0) > 0 ? fmtQty(remain).replace(/,/g, '') : '', batch_no: undefined }
+      const remainUnit = div(remain, l.unit_factor, 4)  // in the order's entry unit
+      return { ...l, remain, input: cmp(remain, 0) > 0 ? fmtQty(remainUnit).replace(/,/g, '') : '', settle: '', batch_no: undefined }
     }))
   }, [open])
   useEffect(() => { if (open && whs?.items?.length && !form.getFieldValue('warehouse_id')) form.setFieldValue('warehouse_id', whs.items[0].id) }, [open, whs])
@@ -50,14 +51,16 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
     const v = await form.validateFields()
     const lines = rows.filter((r) => r.input && cmp(r.input, 0) > 0)
     if (!lines.length) return message.error('请填写本次数量')
-    if (lines.some((r) => !decOk(r.input))) return message.error('数量格式不正确')
+    if (lines.some((r) => !decOk(r.input) || !decOk(r.settle) || (r.settle && cmp(r.settle, 0) <= 0))) return message.error('数量格式不正确')
     if (kind === 'purchase' && lines.some((r) => !r.batch_no)) {
       const ok = await new Promise((res) => Modal.confirm({ title: '部分明细未填写批号', content: '化工品建议按批号入库以便追溯，是否继续？', onOk: () => res(true), onCancel: () => res(false) }))
       if (!ok) return
     }
     setSaving(true)
     try {
-      const body = { ...v, biz_date: toApiDate(v.biz_date), lines: lines.map((r) => ({ order_line_id: r.id, qty: r.input, batch_no: r.batch_no })) }
+      // inputs are in the order line's unit; the API takes base-unit quantities
+      const body = { ...v, biz_date: toApiDate(v.biz_date), lines: lines.map((r) => ({
+        order_line_id: r.id, qty: mul(r.input, r.unit_factor, 4), settle_qty: r.settle ? mul(r.settle, r.unit_factor, 4) : undefined, batch_no: r.batch_no })) }
       const url = kind === 'sales' ? `/sales-orders/${order.id}/shipments` : `/purchase-orders/${order.id}/receipts`
       const { data } = await http.post(url, body, { headers: { 'Idempotency-Key': key.current } })
       message.success(`${kind === 'sales' ? '出库' : '入库'}成功：${data.doc_no}`)
@@ -88,15 +91,17 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
       <Table<any> size="small" rowKey="id" dataSource={rows} pagination={false}
         columns={[
           { title: '商品', render: (_, r) => <div><b>{r.product_name}</b><div className="muted small">{r.product_code} {r.spec}</div></div> },
-          { title: '订单数量', render: (_, r) => <Qty v={r.qty} unit={r.unit} /> },
-          { title: kind === 'sales' ? '已出库' : '已入库', render: (_, r) => <Qty v={r[doneField]} /> },
-          { title: '未完成', render: (_, r) => <Qty v={cmp(r.remain, 0) > 0 ? r.remain : '0'} /> },
-          { title: '本次数量', width: 150, render: (_, r) => (
+          { title: '订单数量', render: (_, r) => <Qty v={r.unit_qty} unit={r.unit} /> },
+          { title: kind === 'sales' ? '已出库' : '已入库', render: (_, r) => <Qty v={div(r[doneField], r.unit_factor, 4)} unit={r.unit} /> },
+          { title: kind === 'sales' ? '本次实发' : '本次实收', width: 140, render: (_, r) => (
             <div>
-              <Input size="small" value={r.input} status={!decOk(r.input) ? 'error' : undefined}
+              <Input size="small" value={r.input} status={!decOk(r.input) ? 'error' : undefined} suffix={<span className="muted small">{r.unit}</span>}
                 onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, input: e.target.value.trim() } : x)))} />
-              <div className="muted small">{packageHint(r.input, r.package_size, r.package_unit)}</div>
+              <div className="muted small">{r.unit !== r.base_unit && r.input && decOk(r.input) ? `= ${fmtQty(mul(r.input, r.unit_factor, 4))} ${r.base_unit}` : packageHint(r.input, r.package_size, r.package_unit)}</div>
             </div>) },
+          { title: <Tooltip title={kind === 'sales' ? '客户签收/过磅数量，按此开票收款；留空 = 实发数量' : '供应商结算/开票数量，按此计应付；留空 = 实收数量'}>结算数量 ⓘ</Tooltip>, width: 130, render: (_, r) => (
+            <Input size="small" value={r.settle} placeholder={r.input || '同实发'} status={!decOk(r.settle) ? 'error' : undefined} suffix={<span className="muted small">{r.unit}</span>}
+              onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, settle: e.target.value.trim() } : x)))} />) },
           { title: '批号', width: 230, render: (_, r) => kind === 'purchase'
             ? <Input size="small" placeholder="供应商批号/入库批号" value={r.batch_no} onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: e.target.value.trim() || undefined } : x)))} />
             : <BatchSelect productId={r.product_id} warehouseId={wh} value={r.batch_no} onChange={(b) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: b } : x)))} /> },

@@ -3,7 +3,8 @@ from app.models.core import AuditLog, DocSequence, ImportBatch, Tenant, User  # 
 from app.models.finance import Allocation, Invoice, InvoiceLine, OpenItem, OpeningBalance, OpeningBatch, Payment  # noqa: F401
 from app.models.inventory import (InventoryAdjustment, InventoryAdjustmentLine, InventoryBalance,  # noqa: F401
                                   InventoryMovement)
-from app.models.master import Customer, FinanceAccount, Product, ProductCategory, Supplier, Warehouse  # noqa: F401
+from app.models.master import (Customer, FinanceAccount, Product, ProductCategory, ProductUnit, Supplier,  # noqa: F401
+                               Warehouse)  # noqa: F401
 from app.models.trade import (PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, PurchaseReceiptLine,  # noqa: F401
                               PurchaseReturn, PurchaseReturnLine, SalesOrder, SalesOrderLine, SalesReturn,
                               SalesReturnLine, SalesShipment, SalesShipmentLine)

@@ -7,7 +7,8 @@ import { http, newIdemKey, notifyError } from '../../api/client'
 import { EntitySelect } from '../../components/EntitySelect'
 import { Money, PageHeader, packageHint } from '../../components/common'
 import { useCan } from '../../store/auth'
-import { add, cmp, fmt, mul } from '../../utils/decimal'
+import { add, cmp, div, fmt, fmtQty, mul, round } from '../../utils/decimal'
+import { UnitSelect } from '../../components/units'
 import { bizToday, dayjs, toApiDate } from '../../utils/date'
 
 export type Kind = 'sales' | 'purchase'
@@ -16,11 +17,11 @@ export const KIND = {
   purchase: { label: '采购订单', base: '/purchase/orders', api: '/purchase-orders', party: 'supplier_id', partyKind: 'suppliers' as const, partyLabel: '供应商', approve: 'purchase:approve', write: 'purchase:write' },
 }
 
-interface Line { key: string; product_id?: number; product?: any; qty: string; unit_price: string; remark?: string }
-const blank = (): Line => ({ key: newIdemKey(), qty: '', unit_price: '' })
+interface Line { key: string; product_id?: number; product?: any; unit?: string; factor: string; qty: string; unit_price: string; remark?: string }
+const blank = (): Line => ({ key: newIdemKey(), factor: '1', qty: '', unit_price: '' })
 const decOk = (v: string) => /^\d+(\.\d{1,4})?$/.test(v)
 
-function PriceHint({ kind, productId, partyId, onPick }: { kind: Kind; productId?: number; partyId?: number; onPick: (p: string) => void }) {
+function PriceHint({ kind, productId, partyId, onPick }: { kind: Kind; productId?: number; partyId?: number; onPick: (p: string, unit: string) => void }) {
   const { data } = useQuery({
     queryKey: ['price-history', productId, partyId, kind],
     enabled: !!productId,
@@ -33,8 +34,8 @@ function PriceHint({ kind, productId, partyId, onPick }: { kind: Kind; productId
       <div className="price-pop">
         <div className="muted small" style={{ marginBottom: 4 }}>历史成交价（点击填入）</div>
         {list.slice(0, 6).map((h: any) => (
-          <div key={h.doc_no + h.date} className="price-row" onClick={() => onPick(h.unit_price)}>
-            <span>{h.date}</span><span className="ellipsis">{h.partner}</span><b className="num">¥{fmt(h.unit_price, 4).replace(/0{1,2}$/, '')}</b>
+          <div key={h.doc_no + h.date} className="price-row" onClick={() => onPick(h.unit_price, h.unit)}>
+            <span>{h.date}</span><span className="ellipsis">{h.partner}</span><b className="num">¥{fmt(h.unit_price, 4).replace(/0{1,2}$/, '')}/{h.unit}</b>
           </div>
         ))}
       </div>
@@ -72,8 +73,9 @@ export default function OrderForm({ kind }: { kind: Kind }) {
       ...(src.expected_date && id ? { expected_date: dayjs(src.expected_date) } : {}),
     })
     setParty({ id: src[K.party], name: src.customer_name ?? src.supplier_name })
-    setLines(src.lines.map((l: any) => ({ key: newIdemKey(), product_id: l.product_id, qty: String(Number(l.qty)), unit_price: String(Number(l.unit_price)), remark: l.remark,
-      product: { id: l.product_id, code: l.product_code, name: l.product_name, spec: l.spec, grade: l.grade, base_unit: l.unit, package_unit: l.package_unit, package_size: l.package_size } })))
+    setLines(src.lines.map((l: any) => ({ key: newIdemKey(), product_id: l.product_id, unit: l.unit, factor: String(Number(l.unit_factor)),
+      qty: String(Number(l.unit_qty)), unit_price: String(Number(l.entry_price)), remark: l.remark,
+      product: { id: l.product_id, code: l.product_code, name: l.product_name, spec: l.spec, grade: l.grade, base_unit: l.base_unit, package_unit: l.package_unit, package_size: l.package_size } })))
   }, [src])
 
   const total = useMemo(() => add(...lines.map((l) => (decOk(l.qty) && decOk(l.unit_price) ? mul(l.qty, l.unit_price) : '0'))), [lines])
@@ -97,7 +99,7 @@ export default function OrderForm({ kind }: { kind: Kind }) {
     }
     const body: any = {
       [K.party]: v[K.party], remark: v.remark, order_date: toApiDate(v.order_date),
-      lines: filled.map((l) => ({ product_id: l.product_id, qty: l.qty, unit_price: l.unit_price, remark: l.remark })),
+      lines: filled.map((l) => ({ product_id: l.product_id, unit: l.unit, qty: l.qty, unit_price: l.unit_price, remark: l.remark })),
     }
     if (kind === 'sales') Object.assign(body, { delivery_date: toApiDate(v.delivery_date), delivery_address: v.delivery_address, salesperson_id: v.salesperson_id })
     else body.expected_date = toApiDate(v.expected_date)
@@ -164,20 +166,32 @@ export default function OrderForm({ kind }: { kind: Kind }) {
               <EntitySelect kind="products" style={{ width: '100%' }} value={l.product_id} initialItem={l.product}
                 onChange={(pid, p) => {
                   const price = kind === 'sales' ? p?.sale_price : p?.purchase_price
-                  upd(l.key, { product_id: pid, product: p, unit_price: l.unit_price || (price ? String(Number(price)) : '') })
+                  upd(l.key, { product_id: pid, product: p, unit: p?.base_unit, factor: '1', unit_price: l.unit_price || (price ? String(Number(price)) : '') })
                 }} />) },
             { title: '规格 / 等级', width: 140, render: (_, l) => l.product ? <span className="muted small">{[l.product.spec, l.product.grade].filter(Boolean).join(' / ') || '-'}</span> : null },
-            { title: '数量', width: 170, render: (_, l) => (
+            { title: '数量 / 单位', width: 230, render: (_, l) => (
               <div>
-                <Input value={l.qty} status={l.qty && !decOk(l.qty) ? 'error' : undefined} suffix={<span className="muted small">{l.product?.base_unit}</span>}
-                  onChange={(e) => upd(l.key, { qty: e.target.value.trim() })} inputMode="decimal" />
-                <div className="muted small pkg-hint">{packageHint(l.qty, l.product?.package_size, l.product?.package_unit)}</div>
+                <Space.Compact style={{ width: '100%' }}>
+                  <Input value={l.qty} status={l.qty && !decOk(l.qty) ? 'error' : undefined}
+                    onChange={(e) => upd(l.key, { qty: e.target.value.trim() })} inputMode="decimal" />
+                  <UnitSelect productId={l.product_id} units={l.product?.units} value={l.unit ?? l.product?.base_unit} onChange={(u, f) => {
+                    // keep the price meaning the same physical quantity when switching units
+                    const p = decOk(l.unit_price) && l.unit_price ? round(div(mul(l.unit_price, f, 8), l.factor, 8), 4).replace(/\.?0+$/, '') : l.unit_price
+                    upd(l.key, { unit: u, factor: f, unit_price: p })
+                  }} />
+                </Space.Compact>
+                <div className="muted small pkg-hint">{l.factor !== '1' && decOk(l.qty) && l.qty
+                  ? `= ${fmtQty(mul(l.qty, l.factor, 4))} ${l.product?.base_unit ?? ''}`
+                  : packageHint(l.qty, l.product?.package_size, l.product?.package_unit)}</div>
               </div>) },
-            { title: '含税单价', width: 160, render: (_, l) => (
+            { title: '含税单价', width: 170, render: (_, l) => (
               <Space.Compact style={{ width: '100%' }}>
-                <Input value={l.unit_price} prefix="¥" status={l.unit_price && !decOk(l.unit_price) ? 'error' : undefined}
+                <Input value={l.unit_price} prefix="¥" suffix={<span className="muted small">/{l.unit ?? l.product?.base_unit ?? ''}</span>} status={l.unit_price && !decOk(l.unit_price) ? 'error' : undefined}
                   onChange={(e) => upd(l.key, { unit_price: e.target.value.trim() })} inputMode="decimal" />
-                <span className="price-hint-wrap"><PriceHint kind={kind} productId={l.product_id} partyId={partyId} onPick={(p) => upd(l.key, { unit_price: String(Number(p)) })} /></span>
+                <span className="price-hint-wrap"><PriceHint kind={kind} productId={l.product_id} partyId={partyId} onPick={(p, u) => {
+                  const f = (l.product?.units ?? []).find((x: any) => x.unit === u)?.factor
+                  upd(l.key, { unit_price: String(Number(p)), ...(u && f ? { unit: u, factor: String(Number(f)) } : {}) })
+                }} /></span>
               </Space.Compact>) },
             { title: '金额', width: 130, align: 'right', render: (_, l) => (decOk(l.qty) && decOk(l.unit_price) ? <Money v={mul(l.qty, l.unit_price)} /> : <span className="muted">-</span>) },
             { title: '备注', render: (_, l) => <Input value={l.remark} onChange={(e) => upd(l.key, { remark: e.target.value })} /> },

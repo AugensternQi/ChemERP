@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, Money, Price, Qty, TenantMixin, TimestampMixin
@@ -101,3 +101,15 @@ class FinanceAccount(IdMixin, TenantMixin, TimestampMixin, Base):
     account_no: Mapped[str | None] = mapped_column(String(50))
     opening_balance: Mapped[Decimal] = mapped_column(Money, default=Decimal("0"), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class ProductUnit(IdMixin, TenantMixin, Base):
+    """Additional unit of measure for a product: 1 <unit> = factor × base unit (e.g. 1 吨 = 1000 kg)."""
+    __tablename__ = "product_units"
+    __table_args__ = (
+        UniqueConstraint("product_id", "unit", name="uq_product_unit"),
+        CheckConstraint("factor > 0", name="ck_product_unit_factor_pos"),
+    )
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False, index=True)
+    unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    factor: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)

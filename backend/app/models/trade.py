@@ -7,7 +7,7 @@ inventory movements and AR/AP open items in the same DB transaction.
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import (BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text,
+from sqlalchemy import (BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
                         UniqueConstraint, func)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -72,6 +72,13 @@ class PurchaseOrderLine(IdMixin, TenantMixin, Base):
     received_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
     returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
     remark: Mapped[str | None] = mapped_column(String(300))
+    # Entry unit snapshot: qty/unit_price/received(shipped)_qty are in the product's BASE unit; unit_qty and
+    # entry_price are what the user entered (e.g. 20 吨 @ ¥4200/吨). Amounts are valued as base_qty × entry_price / factor.
+    unit: Mapped[str] = mapped_column(String(20), nullable=False, server_default="")
+    unit_factor: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, server_default="1")
+    unit_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, server_default="0")
+    entry_price: Mapped[Decimal] = mapped_column(Price, nullable=False, server_default="0")
+    settled_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"), server_default="0")
     order: Mapped[PurchaseOrder] = relationship(back_populates="lines")
 
 
@@ -89,12 +96,15 @@ class PurchaseReceiptLine(IdMixin, TenantMixin, Base):
     __table_args__ = (
         CheckConstraint("qty > 0", name="ck_prl_qty_pos"),
         CheckConstraint("returned_qty >= 0 AND returned_qty <= qty", name="ck_prl_returned"),
+        CheckConstraint("settle_qty > 0", name="ck_prl_settle_pos"),
     )
     receipt_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_receipts.id"), nullable=False, index=True)
     order_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_order_lines.id"), nullable=False)
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
     batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
     qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    # Actual quantity moved in/out of stock is `qty`; `settle_qty` is the quantity billed (e.g. customer-signed weight).
+    settle_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, server_default="0")
     unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
@@ -155,6 +165,13 @@ class SalesOrderLine(IdMixin, TenantMixin, Base):
     shipped_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
     returned_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))
     remark: Mapped[str | None] = mapped_column(String(300))
+    # Entry unit snapshot: qty/unit_price/received(shipped)_qty are in the product's BASE unit; unit_qty and
+    # entry_price are what the user entered (e.g. 20 吨 @ ¥4200/吨). Amounts are valued as base_qty × entry_price / factor.
+    unit: Mapped[str] = mapped_column(String(20), nullable=False, server_default="")
+    unit_factor: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, server_default="1")
+    unit_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, server_default="0")
+    entry_price: Mapped[Decimal] = mapped_column(Price, nullable=False, server_default="0")
+    settled_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"), server_default="0")
     order: Mapped[SalesOrder] = relationship(back_populates="lines")
 
 
@@ -177,12 +194,15 @@ class SalesShipmentLine(IdMixin, TenantMixin, Base):
     __table_args__ = (
         CheckConstraint("qty > 0", name="ck_sshl_qty_pos"),
         CheckConstraint("returned_qty >= 0 AND returned_qty <= qty", name="ck_sshl_returned"),
+        CheckConstraint("settle_qty > 0", name="ck_sshl_settle_pos"),
     )
     shipment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_shipments.id"), nullable=False, index=True)
     order_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_order_lines.id"), nullable=False)
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
     batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
     qty: Mapped[Decimal] = mapped_column(Qty, nullable=False)
+    # Actual quantity moved in/out of stock is `qty`; `settle_qty` is the quantity billed (e.g. customer-signed weight).
+    settle_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, server_default="0")
     unit_price: Mapped[Decimal] = mapped_column(Price, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)

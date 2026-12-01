@@ -41,9 +41,12 @@ def _line_rows(ctx: Ctx, lines, exclude=frozenset()):
     out = []
     for l in lines:
         p = prods[l.product_id]
-        out.append(row(l, exclude=exclude, product_code=p.code, product_name=p.name, spec=p.spec, grade=p.grade,
-                       brand=p.brand, unit=p.base_unit, package_unit=p.package_unit,
-                       package_size=str(p.package_size) if p.package_size else None))
+        extra = dict(product_code=p.code, product_name=p.name, spec=p.spec, grade=p.grade, brand=p.brand,
+                     base_unit=p.base_unit, package_unit=p.package_unit,
+                     package_size=str(p.package_size) if p.package_size else None)
+        if not hasattr(l, "unit_factor"):  # document lines (receipts, shipments, returns) are in base units
+            extra["unit"] = p.base_unit
+        out.append(row(l, exclude=exclude, **extra))
     return out
 
 

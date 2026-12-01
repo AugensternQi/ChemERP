@@ -9,18 +9,19 @@ from app.numbers import ZERO, biz_today, line_amount, money, qty as q4
 from app.schemas.trade import PurchaseOrderIn, ReceiptIn, ReturnIn
 from app.services import finance, inventory
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
-from app.services.trade_common import check_products, check_tolerance, fulfil_status, over_delivery_tolerance
+from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
+                                       over_delivery_tolerance, settle_qty_for, value_of)
 
 
 def _fill_lines(ctx: Ctx, po: PurchaseOrder, data: PurchaseOrderIn):
-    check_products(ctx, [l.product_id for l in data.lines])
+    products = check_products(ctx, [l.product_id for l in data.lines])
     po.lines.clear()
     total = ZERO
     for i, l in enumerate(data.lines, 1):
-        amt = line_amount(l.qty, l.unit_price)
+        v = build_line_values(ctx, products[l.product_id], l)
         po.lines.append(PurchaseOrderLine(tenant_id=ctx.tenant_id, line_no=i, product_id=l.product_id,
-                                          qty=q4(l.qty), unit_price=l.unit_price, amount=amt, remark=l.remark))
-        total += amt
+                                          remark=l.remark, **v))
+        total += v["amount"]
     po.total_amount = money(total)
 
 
@@ -91,16 +92,18 @@ def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None) -> tuple[Pu
             raise BizError("入库明细不属于该订单")
         qty = q4(li.qty)
         check_tolerance(ol.qty, ol.received_qty, qty, tol, "入库", f"第{ol.line_no}行")
-        amt = line_amount(qty, ol.unit_price)
+        settle = settle_qty_for(li, qty, tol, f"第{ol.line_no}行")
+        amt = value_of(ol, settle)  # inventory is valued at what we pay for (settled quantity)
         rl = PurchaseReceiptLine(tenant_id=ctx.tenant_id, receipt_id=rc.id, order_line_id=ol.id,
                                  product_id=ol.product_id, batch_no=(li.batch_no or "").strip(), qty=qty,
-                                 unit_price=ol.unit_price, amount=amt)
+                                 settle_qty=settle, unit_price=ol.unit_price, amount=amt)
         ctx.db.add(rl)
         ctx.db.flush()
         inventory.post_in(ctx, warehouse_id=wh.id, product_id=ol.product_id, batch_no=rl.batch_no, qty=qty,
                           amount=amt, move_type="purchase_in", source_type="purchase_receipt", source_id=rc.id,
                           source_line_id=rl.id, doc_no=rc.doc_no, biz_date=d, partner_name=sup.name)
         ol.received_qty += qty
+        ol.settled_qty += settle
         total += amt
     rc.total_amount = money(total)
     finance.create_open_item(ctx, kind="AP", supplier_id=po.supplier_id, source_type="purchase_receipt",
@@ -141,7 +144,7 @@ def return_goods(ctx: Ctx, receipt_id: int, data: ReturnIn, idem: str | None) ->
                                   .where(PurchaseReturnLine.receipt_line_id == rl.id)).scalar_one()
             amt = money(rl.amount - prev)
         else:
-            amt = line_amount(qty, rl.unit_price)
+            amt = money(rl.amount * qty / rl.qty)  # proportional to the receipt's settled value
         rtl = PurchaseReturnLine(tenant_id=ctx.tenant_id, return_id=rt.id, receipt_line_id=rl.id,
                                  product_id=rl.product_id, batch_no=rl.batch_no, qty=qty,
                                  unit_price=rl.unit_price, amount=amt, cost_amount=ZERO)

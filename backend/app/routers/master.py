@@ -7,7 +7,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, or_, select
 
 from app.deps import Ctx, get_ctx, require
-from app.models import (Customer, FinanceAccount, InventoryBalance, Product, ProductCategory, PurchaseOrder,
+from app.models import (Customer, FinanceAccount, InventoryBalance, Product, ProductCategory, ProductUnit, PurchaseOrder,
                         PurchaseOrderLine, SalesOrder, SalesOrderLine, Supplier, User, Warehouse)
 from app.permissions import ROLE_LABELS, ROLE_PERMISSIONS
 from app.routers.util import commit_or_conflict, paginate, xlsx_response
@@ -17,6 +17,7 @@ from app.security import hash_password
 from app.serialize import row, ser
 from app.services.common import BizError, audit, get_owned
 from app.services.finance import party_balance
+from app.services.units import unit_options
 
 router = APIRouter(prefix="/api", tags=["master"])
 
@@ -113,9 +114,15 @@ def _enrich_products(ctx: Ctx, items: list[dict]):
         .group_by(InventoryBalance.product_id)).all())
     cats = dict(ctx.db.execute(select(ProductCategory.id, ProductCategory.name)
                                .where(ProductCategory.tenant_id == ctx.tenant_id)).all())
+    extra: dict[int, list] = {}
+    for u in ctx.db.execute(select(ProductUnit).where(ProductUnit.tenant_id == ctx.tenant_id,
+                                                      ProductUnit.product_id.in_(ids)).order_by(ProductUnit.factor)).scalars():
+        extra.setdefault(u.product_id, []).append(u)
+    prods = {p.id: p for p in ctx.db.execute(select(Product).where(Product.id.in_(ids))).scalars()}
     for i in items:
         i["stock_qty"] = ser(stock.get(i["id"], Decimal("0")))
         i["category_name"] = cats.get(i.get("category_id"))
+        i["units"] = ser(unit_options(ctx, prods[i["id"]], extra.get(i["id"], [])))
 
 
 def _enrich_customers(ctx: Ctx, items: list[dict]):
@@ -284,8 +291,8 @@ def price_history(product_id: int, customer_id: int | None = None, supplier_id: 
     get_owned(ctx, Product, product_id, "商品")
     out = {}
     if ctx.can("sales:read"):
-        stmt = (select(SalesOrder.doc_no, SalesOrder.order_date, Customer.name, SalesOrderLine.qty,
-                       SalesOrderLine.unit_price)
+        stmt = (select(SalesOrder.doc_no, SalesOrder.order_date, Customer.name, SalesOrderLine.unit_qty,
+                       SalesOrderLine.entry_price, SalesOrderLine.unit)
                 .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
                 .join(Customer, Customer.id == SalesOrder.customer_id)
                 .where(SalesOrder.tenant_id == ctx.tenant_id, SalesOrderLine.product_id == product_id,
@@ -293,11 +300,11 @@ def price_history(product_id: int, customer_id: int | None = None, supplier_id: 
                 .order_by(SalesOrder.order_date.desc(), SalesOrder.id.desc()).limit(10))
         if customer_id:
             stmt = stmt.where(SalesOrder.customer_id == customer_id)
-        out["sales"] = [dict(zip(("doc_no", "date", "partner", "qty", "unit_price"), ser(list(r))))
+        out["sales"] = [dict(zip(("doc_no", "date", "partner", "qty", "unit_price", "unit"), ser(list(r))))
                         for r in ctx.db.execute(stmt).all()]
     if ctx.can("cost:view") and ctx.can("purchase:read"):
-        stmt = (select(PurchaseOrder.doc_no, PurchaseOrder.order_date, Supplier.name, PurchaseOrderLine.qty,
-                       PurchaseOrderLine.unit_price)
+        stmt = (select(PurchaseOrder.doc_no, PurchaseOrder.order_date, Supplier.name, PurchaseOrderLine.unit_qty,
+                       PurchaseOrderLine.entry_price, PurchaseOrderLine.unit)
                 .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
                 .join(Supplier, Supplier.id == PurchaseOrder.supplier_id)
                 .where(PurchaseOrder.tenant_id == ctx.tenant_id, PurchaseOrderLine.product_id == product_id,
@@ -305,6 +312,48 @@ def price_history(product_id: int, customer_id: int | None = None, supplier_id: 
                 .order_by(PurchaseOrder.order_date.desc(), PurchaseOrder.id.desc()).limit(10))
         if supplier_id:
             stmt = stmt.where(PurchaseOrder.supplier_id == supplier_id)
-        out["purchase"] = [dict(zip(("doc_no", "date", "partner", "qty", "unit_price"), ser(list(r))))
+        out["purchase"] = [dict(zip(("doc_no", "date", "partner", "qty", "unit_price", "unit"), ser(list(r))))
                            for r in ctx.db.execute(stmt).all()]
     return out
+
+
+# --- product units -----------------------------------------------------------------------
+class UnitIn(BaseModel):
+    unit: str
+    factor: Decimal
+
+
+class UnitsIn(BaseModel):
+    units: list[UnitIn]
+
+
+@router.get("/products/{product_id}/units")
+def get_units(product_id: int, ctx: Ctx = Depends(require("master:read"))):
+    p = get_owned(ctx, Product, product_id, "商品")
+    return {"items": ser(unit_options(ctx, p))}
+
+
+@router.put("/products/{product_id}/units")
+def set_units(product_id: int, data: UnitsIn, ctx: Ctx = Depends(require("product:write"))):
+    """Replace the product's extra units. Existing order lines keep their own factor snapshot."""
+    from sqlalchemy import delete
+    p = get_owned(ctx, Product, product_id, "商品", lock=True)
+    seen = {p.base_unit}
+    if p.package_unit:
+        seen.add(p.package_unit)
+    rows = []
+    for u in data.units:
+        name = u.unit.strip()
+        if not name or len(name) > 20:
+            raise BizError("单位名称不能为空且不超过20字")
+        if name in seen:
+            raise BizError(f"单位“{name}”重复（基本单位、包装单位已自动包含）")
+        if not (Decimal(0) < u.factor < Decimal("1e9")) or u.factor != u.factor.quantize(Decimal("0.000001")):
+            raise BizError(f"单位“{name}”的换算系数无效（大于0，最多6位小数）")
+        seen.add(name)
+        rows.append(ProductUnit(tenant_id=ctx.tenant_id, product_id=p.id, unit=name, factor=u.factor))
+    ctx.db.execute(delete(ProductUnit).where(ProductUnit.product_id == p.id, ProductUnit.tenant_id == ctx.tenant_id))
+    ctx.db.add_all(rows)
+    audit(ctx, "update", "product_units", p.id, f"设置商品单位：{p.name} " + "，".join(f"1{r.unit}={r.factor.normalize()}{p.base_unit}" for r in rows))
+    commit_or_conflict(ctx)
+    return {"items": ser(unit_options(ctx, p))}

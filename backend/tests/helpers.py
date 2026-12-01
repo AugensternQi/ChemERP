@@ -145,5 +145,11 @@ def check_invariants(tenant_id: int):
               GROUP BY 1) s ON s.order_line_id=l.id WHERE l.tenant_id=:t AND l.received_qty <> COALESCE(s.q,0)"""),
             {"t": tenant_id}).all()
         assert not bad
+        for t, lt, col in (("sales_order_lines", "sales_shipment_lines", "settled_qty"),
+                           ("purchase_order_lines", "purchase_receipt_lines", "settled_qty")):
+            bad = db.execute(text(f"""SELECT l.id FROM {t} l LEFT JOIN (SELECT order_line_id, SUM(settle_qty) q FROM {lt}
+                GROUP BY 1) s ON s.order_line_id=l.id WHERE l.tenant_id=:t AND l.{col} <> COALESCE(s.q,0)"""),
+                {"t": tenant_id}).all()
+            assert not bad, f"{t} settled_qty mismatch {bad}"
     finally:
         db.close()

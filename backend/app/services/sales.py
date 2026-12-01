@@ -10,7 +10,8 @@ from app.numbers import ZERO, D, biz_today, line_amount, money, price, qty as q4
 from app.schemas.trade import ReturnIn, SalesOrderIn, ShipmentIn
 from app.services import finance, inventory
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
-from app.services.trade_common import check_products, check_tolerance, fulfil_status, over_delivery_tolerance
+from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
+                                       over_delivery_tolerance, settle_qty_for, split_amounts, value_of)
 
 
 def visible_filter(ctx: Ctx, stmt):
@@ -36,12 +37,12 @@ def _fill_lines(ctx: Ctx, so: SalesOrder, data: SalesOrderIn):
     so.lines.clear()
     total = exp_cost = ZERO
     for i, l in enumerate(data.lines, 1):
-        amt = line_amount(l.qty, l.unit_price)
+        v = build_line_values(ctx, products[l.product_id], l)
         rc = price(_ref_cost(ctx, products[l.product_id]))
-        so.lines.append(SalesOrderLine(tenant_id=ctx.tenant_id, line_no=i, product_id=l.product_id, qty=q4(l.qty),
-                                       unit_price=l.unit_price, amount=amt, ref_unit_cost=rc, remark=l.remark))
-        total += amt
-        exp_cost += line_amount(l.qty, rc)
+        so.lines.append(SalesOrderLine(tenant_id=ctx.tenant_id, line_no=i, product_id=l.product_id,
+                                       ref_unit_cost=rc, remark=l.remark, **v))
+        total += v["amount"]
+        exp_cost += line_amount(v["qty"], rc)
     so.total_amount, so.expected_cost = money(total), money(exp_cost)
 
 
@@ -88,7 +89,8 @@ def customer_exposure(ctx: Ctx, customer_id: int) -> Decimal:
     """Receivable balance + unshipped value of approved orders (credit exposure)."""
     bal = finance.party_balance(ctx, "AR", customer_id)["balance"]
     unshipped = ctx.db.execute(
-        select(func.coalesce(func.sum((SalesOrderLine.qty - SalesOrderLine.shipped_qty) * SalesOrderLine.unit_price), 0))
+        select(func.coalesce(func.sum((SalesOrderLine.qty - SalesOrderLine.shipped_qty) * SalesOrderLine.amount
+                                      / SalesOrderLine.qty), 0))
         .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)
         .where(SalesOrder.tenant_id == ctx.tenant_id, SalesOrder.customer_id == customer_id,
                SalesOrder.status.in_(("approved", "partial")), SalesOrderLine.shipped_qty < SalesOrderLine.qty)
@@ -145,13 +147,20 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None) -> tuple[Sale
             raise BizError("出库明细不属于该订单")
         qty = q4(li.qty)
         check_tolerance(ol.qty, ol.shipped_qty, qty, tol, "出库", f"第{ol.line_no}行")
+        settle = settle_qty_for(li, qty, tol, f"第{ol.line_no}行")
         batch = (li.batch_no or "").strip()
         picks = [(batch, qty)] if batch else inventory.fifo_allocate(ctx, wh.id, ol.product_id, qty)
-        for b, bq in picks:
-            amt = line_amount(bq, ol.unit_price)
+        # split settled quantity and value across batch picks; last pick takes the remainders
+        settles, acc = [], ZERO
+        for k, (_, bq) in enumerate(picks):
+            s_k = settle - acc if k == len(picks) - 1 else q4(settle * bq / qty)
+            settles.append(s_k)
+            acc += s_k
+        amounts = split_amounts(value_of(ol, settle), settles)
+        for (b, bq), s_k, amt in zip(picks, settles, amounts):
             sl = SalesShipmentLine(tenant_id=ctx.tenant_id, shipment_id=sh.id, order_line_id=ol.id,
-                                   product_id=ol.product_id, batch_no=b, qty=bq, unit_price=ol.unit_price,
-                                   amount=amt, cost_amount=ZERO)
+                                   product_id=ol.product_id, batch_no=b, qty=bq, settle_qty=s_k,
+                                   unit_price=ol.unit_price, amount=amt, cost_amount=ZERO)
             ctx.db.add(sl)
             ctx.db.flush()
             mov = inventory.post_out(ctx, warehouse_id=wh.id, product_id=ol.product_id, batch_no=b, qty=bq,
@@ -160,6 +169,7 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None) -> tuple[Sale
             sl.cost_amount = -mov.amount
             total += amt
             cost += sl.cost_amount
+        ol.settled_qty += settle
         ol.shipped_qty += qty
     sh.total_amount, sh.cost_amount = money(total), money(cost)
     finance.create_open_item(ctx, kind="AR", customer_id=so.customer_id, source_type="sales_shipment",
@@ -202,7 +212,7 @@ def return_goods(ctx: Ctx, shipment_id: int, data: ReturnIn, idem: str | None) -
                 .where(SalesReturnLine.shipment_line_id == sl.id)).one()
             amt, cost = money(sl.amount - prev_amt), money(sl.cost_amount - prev_cost)
         else:
-            amt, cost = line_amount(qty, sl.unit_price), money(sl.cost_amount * qty / sl.qty)
+            amt, cost = money(sl.amount * qty / sl.qty), money(sl.cost_amount * qty / sl.qty)
         rtl = SalesReturnLine(tenant_id=ctx.tenant_id, return_id=rt.id, shipment_line_id=sl.id,
                               product_id=sl.product_id, batch_no=sl.batch_no, qty=qty, unit_price=sl.unit_price,
                               amount=amt, cost_amount=cost)

@@ -33,3 +33,45 @@ def fulfil_status(lines, done_attr: str) -> str:
     if any(getattr(l, done_attr) > 0 for l in lines):
         return "partial"
     return "approved"
+
+
+def build_line_values(ctx: Ctx, product, line_in) -> dict:
+    """Convert an entered order line (unit, qty, price per unit) into stored values. Stock is kept in base units."""
+    from app.numbers import line_amount, price, qty as q4
+    from app.services.units import resolve_factor
+    unit, factor = resolve_factor(ctx, product, line_in.unit)
+    unit_qty = q4(line_in.qty)
+    base_qty = q4(unit_qty * factor)
+    if base_qty <= 0:
+        raise BizError(f"{product.name} 换算后数量为0")
+    return {"unit": unit, "unit_factor": factor, "unit_qty": unit_qty, "entry_price": line_in.unit_price,
+            "qty": base_qty, "unit_price": price(line_in.unit_price / factor), "amount": line_amount(unit_qty, line_in.unit_price)}
+
+
+def value_of(order_line, base_qty: Decimal) -> Decimal:
+    """Settlement value of a base-unit quantity at the order line's entered price (exact for package/ton pricing)."""
+    from app.numbers import money
+    return money(D(base_qty) * order_line.entry_price / order_line.unit_factor)
+
+
+def settle_qty_for(li, qty: Decimal, tol: Decimal, label: str) -> Decimal:
+    from app.numbers import qty as q4
+    settle = q4(li.settle_qty) if li.settle_qty is not None else qty
+    if settle > qty * (1 + tol):
+        raise BizError(f"{label} 结算数量 {settle} 超过实际数量 {qty}（允许超出 {tol * 100:.0f}%）")
+    return settle
+
+
+def split_amounts(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Split a money total proportionally to weights; the last share takes the rounding remainder."""
+    from app.numbers import money
+    wsum = sum(weights, Decimal(0))
+    out, acc = [], Decimal(0)
+    for i, w in enumerate(weights):
+        if i == len(weights) - 1:
+            out.append(money(total - acc))
+        else:
+            a = money(total * w / wsum) if wsum else Decimal(0)
+            out.append(a)
+            acc += a
+    return out

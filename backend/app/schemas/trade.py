@@ -5,7 +5,9 @@ from pydantic import BaseModel, Field
 
 
 class OrderLineIn(BaseModel):
+    """qty and unit_price are in `unit` (default: the product's base unit), e.g. 20 吨 @ 4200 元/吨."""
     product_id: int
+    unit: str | None = Field(default=None, max_length=20)
     qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
     unit_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
     remark: str | None = None
@@ -30,8 +32,11 @@ class SalesOrderIn(BaseModel):
 
 
 class FulfilLineIn(BaseModel):
+    """Quantities in the product BASE unit. qty = physically received/shipped (stock);
+    settle_qty = quantity billed (defaults to qty), e.g. customer-signed or supplier-invoiced weight."""
     order_line_id: int
     qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
+    settle_qty: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=4)
     batch_no: str | None = Field(default=None, max_length=60)
 
 

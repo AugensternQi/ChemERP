@@ -12,7 +12,8 @@ from sqlalchemy import select, text
 
 from app.db import SessionLocal, engine
 from app.deps import Ctx
-from app.models import (Customer, FinanceAccount, Product, ProductCategory, Supplier, Tenant, User, Warehouse)
+from app.models import (Customer, FinanceAccount, Product, ProductCategory, ProductUnit, Supplier, Tenant, User,
+                        Warehouse)
 from app.numbers import biz_today
 from app.permissions import permissions_for
 from app.schemas.trade import (AdjustmentIn, FulfilLineIn, OrderLineIn, PurchaseOrderIn, ReceiptIn, ReturnIn,
@@ -106,6 +107,10 @@ def seed():
                     min_stock=Decimal(mn) / 4, is_hazardous=hz, shelf_life_days=730)
         db.add(p)
         prods.append(p)
+    db.flush()
+    for p in prods:  # chemical trade is usually quoted per ton while stock is kept in kg
+        if p.base_unit == "kg":
+            db.add(ProductUnit(tenant_id=t.id, product_id=p.id, unit="吨", factor=Decimal("1000")))
     sups = []
     for code, name, contact, terms, lic_days in SUPPLIERS:
         s = Supplier(tenant_id=t.id, code=code, name=name, contact_name=contact, phone="0512-6000" + code[-3:],
