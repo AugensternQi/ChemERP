@@ -55,7 +55,7 @@ export function Products() {
 
 export function Customers() {
   return (
-    <MasterPage title="客户" url="/customers" tableKey="customers" writePerm="customer:write" exportName="客户资料.xlsx"
+    <MasterPage title="客户" url="/customers" tableKey="customers" writePerm="customer:write" exportName="客户资料.xlsx" importType="customers"
       searchPlaceholder="名称 / 编码 / 联系人 / 电话" defaults={{ payment_terms_days: 30, credit_limit: '0', is_active: true }}
       columns={[
         { title: '编码', dataIndex: 'code', key: 'code', width: 90, sorter: true, fixed: 'left' },
@@ -90,7 +90,7 @@ export function Customers() {
 
 export function Suppliers() {
   return (
-    <MasterPage title="供应商" url="/suppliers" tableKey="suppliers" writePerm="supplier:write" exportName="供应商资料.xlsx"
+    <MasterPage title="供应商" url="/suppliers" tableKey="suppliers" writePerm="supplier:write" exportName="供应商资料.xlsx" importType="suppliers"
       defaults={{ payment_terms_days: 30, is_active: true }}
       columns={[
         { title: '编码', dataIndex: 'code', key: 'code', width: 90, sorter: true, fixed: 'left' },
@@ -146,7 +146,7 @@ export function Warehouses() {
 
 export function Accounts() {
   return (
-    <MasterPage title="资金账户" url="/finance-accounts" tableKey="accounts" writePerm="account:write"
+    <MasterPage title="资金账户" url="/finance-accounts" tableKey="accounts" writePerm="account:write" importType="opening_cash"
       defaults={{ account_type: 'bank', opening_balance: '0', is_active: true }}
       columns={[
         { title: '账户名称', dataIndex: 'name', key: 'name' },

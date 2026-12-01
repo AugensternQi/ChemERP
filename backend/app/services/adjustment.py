@@ -1,6 +1,6 @@
 from app.deps import Ctx
 from app.models import InventoryAdjustment, InventoryAdjustmentLine, Warehouse
-from app.numbers import biz_today, line_amount, qty as q4
+from app.numbers import biz_today, line_amount, money, price, qty as q4
 from app.schemas.trade import AdjustmentIn
 from app.services import inventory
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
@@ -35,8 +35,12 @@ def create_adjustment(ctx: Ctx, data: AdjustmentIn, idem: str | None):
             p = products[li.product_id]
             unit_cost = li.unit_cost if li.unit_cost is not None else (
                 inventory.avg_unit_cost(ctx, p.id) or p.purchase_price or 0)
-            line.unit_cost = unit_cost
-            line.amount = line_amount(qty, unit_cost)
+            if li.amount is not None:  # explicit total value (e.g. opening stock valuation) wins over unit cost
+                line.amount = money(li.amount)
+                line.unit_cost = price(line.amount / qty)
+            else:
+                line.unit_cost = unit_cost
+                line.amount = line_amount(qty, unit_cost)
             inventory.post_in(ctx, qty=qty, amount=line.amount, move_type="adjust_in", **common)
         else:
             mov = inventory.post_out(ctx, qty=-qty, move_type="adjust_out", **common)

@@ -34,6 +34,7 @@ const MENU: Item[] = [
     { key: '/products', label: '商品' }, { key: '/customers', label: '客户' }, { key: '/suppliers', label: '供应商' },
     { key: '/warehouses', label: '仓库' }, { key: '/accounts', label: '资金账户' }] },
   { key: 'system', label: '系统管理', icon: <SettingOutlined />, children: [
+    { key: '/system/imports', label: '数据导入', perm: 'master:read' },
     { key: '/system/users', label: '用户与权限', perm: 'user:manage' }, { key: '/system/audit', label: '操作日志', perm: 'audit:view' },
     { key: '/system/settings', label: '系统参数', perm: 'user:manage' }] },
 ]

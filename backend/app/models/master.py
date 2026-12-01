@@ -87,6 +87,8 @@ class Warehouse(IdMixin, TenantMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     address: Mapped[str | None] = mapped_column(String(300))
     keeper: Mapped[str | None] = mapped_column(String(50))
+    # System warehouse for supplier direct shipments (goods pass through without physical storage)
+    is_virtual: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 

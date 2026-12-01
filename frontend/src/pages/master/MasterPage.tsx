@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/common'
 import { ListPage } from '../../components/ListPage'
 import { useCan } from '../../store/auth'
 import { dayjs } from '../../utils/date'
+import { ImportButton } from '../../components/ImportWizard'
 
 export interface Field {
   name: string
@@ -35,6 +36,7 @@ interface Props {
   searchPlaceholder?: string
   exportName?: string
   importable?: boolean
+  importType?: string
   drawerWidth?: number
 }
 
@@ -157,6 +159,7 @@ export function MasterPage(p: Props) {
                 <Button icon={<UploadOutlined />}>导入</Button>
               </Upload>
             )}
+            {p.importType && <ImportButton type={p.importType} label="导入" />}
             {writable && <Button type="primary" icon={<PlusOutlined />} onClick={() => open(null)}>新建</Button>}
           </Space>
         }

@@ -1,8 +1,5 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { makeXlsx as mk } from './xlsx'
 
 /**
  * Opening receivables import through the UI. The .xlsx files are generated with openpyxl from the backend
@@ -11,19 +8,8 @@ import { expect, test, type Page } from '@playwright/test'
 const run = Date.now().toString().slice(-6)
 const CODE = `QC${run}`
 const NAME = `期初测试客户${run}`
-const PY = process.env.CHEMERP_PYTHON ?? path.resolve(process.cwd(), '../backend/.venv/bin/python')
-
 function makeXlsx(rows: (string | number | null)[][]): string {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), 'chemerp-e2e-')), `期初应收${run}.xlsx`)
-  const script = `
-import json, sys
-from openpyxl import Workbook
-wb = Workbook(); ws = wb.active
-ws.append(["客户编码", "客户名称", "原单号", "单据日期", "到期日", "应收金额", "已开票金额", "备注"])
-for r in json.loads(sys.argv[2]): ws.append(r)
-wb.save(sys.argv[1])`
-  execFileSync(PY, ['-c', script, file, JSON.stringify(rows)])
-  return file
+  return mk(`期初应收${run}.xlsx`, ['客户编码', '客户名称', '原单号', '单据日期', '到期日', '应收金额', '已开票金额', '备注'], rows)
 }
 
 async function login(page: Page) {

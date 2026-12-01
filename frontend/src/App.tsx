@@ -27,6 +27,7 @@ const OpeningBalances = L(() => import('./pages/finance/opening'), 'OpeningBalan
 const Users = L(() => import('./pages/system'), 'Users')
 const AuditLogs = L(() => import('./pages/system'), 'AuditLogs')
 const Settings = L(() => import('./pages/system'), 'Settings')
+const DataImports = L(() => import('./pages/system/imports'))
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAuth((s) => s.token)
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="system/users" element={<Users />} />
         <Route path="system/audit" element={<AuditLogs />} />
         <Route path="system/settings" element={<Settings />} />
+        <Route path="system/imports" element={<DataImports />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

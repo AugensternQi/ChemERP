@@ -11,6 +11,7 @@ import { useCan } from '../../store/auth'
 import { cmp } from '../../utils/decimal'
 import { bizToday, dayjs, fmtDate, fmtDateTime, toApiDate } from '../../utils/date'
 import { ADJ_REASONS, MOVE_TYPE_COLORS } from '../../utils/labels'
+import { ImportButton } from '../../components/ImportWizard'
 
 function WarehouseFilter({ value, onChange }: { value?: number; onChange: (v?: number) => void }) {
   const { data } = useQuery({ queryKey: ['/warehouses', 'all'], queryFn: async () => (await http.get('/warehouses')).data })
@@ -32,7 +33,8 @@ export function Stock() {
   const cost = can('cost:view')
   return (
     <>
-      <PageHeader title="库存查询" sub={<span className="muted small">可用 = 现存 − 已审核未出库（预留）；在途 = 已审核未入库采购</span>} />
+      <PageHeader title="库存查询" sub={<span className="muted small">可用 = 现存 − 已审核未出库（预留）；在途 = 已审核未入库采购</span>}
+        extra={<ImportButton type="opening_stock" />} />
       <ListPage tableKey="stock" url="/inventory/summary" searchPlaceholder="商品名称 / 编码 / CAS"
         params={{ warehouse_id: wh, only_in_stock: inStock || undefined, low_stock: low || undefined }} rowKey="product_id"
         onRowClick={setDetail}

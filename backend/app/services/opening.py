@@ -178,6 +178,10 @@ def post(ctx: Ctx, data: OpeningIn, idem: str | None) -> tuple[OpeningBatch | No
         if ob.amount < 0:
             credits.append(item)
     applied = sum((finance.apply_credit(ctx, cr) for cr in credits), ZERO)
+    from app.services.imports import record_batch
+    record_batch(ctx, f"opening_{data.kind.lower()}", data.source, {"create_missing": data.create_missing},
+                 len(data.rows), {"created": len(clean), "total_amount": summary["total"], "ref_doc_no": batch.doc_no},
+                 None)
     audit(ctx, "import", "opening_balance", batch.id,
           f"导入期初{'应收' if ar else '应付'} {len(clean)} 条，合计 ¥{summary['total']}（预收/预付冲抵 ¥{applied}）",
           batch.doc_no, detail={"source": data.source, "parties": summary["parties"]})

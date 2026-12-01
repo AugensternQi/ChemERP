@@ -34,7 +34,7 @@ def _validate_refs(ctx: Ctx, data: BaseModel):
 
 def make_crud(path: str, model, schema: type[BaseModel], label: str, write_perm: str, search_cols: list,
               enrich=None, hide_without_cost: set[str] = frozenset(), export_cols: list[tuple[str, str]] | None = None,
-              default_sort=None):
+              default_sort=None, before_update=None):
     def _out(ctx: Ctx, objs):
         excl = set() if ctx.can("cost:view") else set(hide_without_cost)
         items = [row(o, exclude=excl) for o in objs]
@@ -88,6 +88,8 @@ def make_crud(path: str, model, schema: type[BaseModel], label: str, write_perm:
         if not ctx.can("cost:view"):
             for k in hide_without_cost:
                 payload.pop(k, None)
+        if before_update:
+            before_update(ctx, obj, payload)
         changes = {k: [ser(getattr(obj, k)), ser(v)] for k, v in payload.items() if getattr(obj, k) != v}
         for k, v in payload.items():
             setattr(obj, k, v)
@@ -140,6 +142,13 @@ def _enrich_accounts(ctx: Ctx, items: list[dict]):
         i["balance"] = ser(Decimal(i["opening_balance"]) + rec - pay)
 
 
+def _guard_opening_balance(ctx: Ctx, acct, payload: dict):
+    from app.services.imports import account_has_payments
+    if payload.get("opening_balance") is not None and payload["opening_balance"] != acct.opening_balance \
+            and account_has_payments(ctx, acct.id):
+        raise BizError("该账户已有收付款记录，期初余额不能再修改", 409)
+
+
 make_crud("/product-categories", ProductCategory, CategoryIn, "商品分类", "product:write", [ProductCategory.name],
           default_sort=[ProductCategory.sort_order, ProductCategory.id])
 make_crud("/products", Product, ProductIn, "商品", "product:write",
@@ -165,7 +174,7 @@ make_crud("/suppliers", Supplier, SupplierIn, "供应商", "supplier:write",
 make_crud("/warehouses", Warehouse, WarehouseIn, "仓库", "warehouse:write", [Warehouse.code, Warehouse.name],
           default_sort=[Warehouse.code, Warehouse.id])
 make_crud("/finance-accounts", FinanceAccount, FinanceAccountIn, "资金账户", "account:write",
-          [FinanceAccount.name, FinanceAccount.account_no], enrich=_enrich_accounts,
+          [FinanceAccount.name, FinanceAccount.account_no], enrich=_enrich_accounts, before_update=_guard_opening_balance,
           default_sort=[FinanceAccount.id])
 
 

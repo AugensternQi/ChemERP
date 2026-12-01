@@ -86,6 +86,7 @@ class AdjustmentLineIn(BaseModel):
     batch_no: str = Field(default="", max_length=60)
     qty: Decimal = Field(max_digits=18, decimal_places=4)  # signed
     unit_cost: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=4)
+    amount: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=2)  # total value (inbound only)
 
 
 class AdjustmentIn(BaseModel):
