@@ -17,7 +17,9 @@ on 管家婆云进销存). Goal: a faster, industry-specific operational ERP tha
 - **Inventory**: on hand / reserved / available / in-transit, batch balances, immutable movement ledger with Excel export,
   adjustments (opening, count, damage), low-stock alerts.
 - **Finance**: AR/AP balances, open items, receipts & payments with automatic or manual allocation, advances, statements
-  (对账单, printable), receivable aging, account balances.
+  (对账单, printable), receivable aging, account balances, payment void with reason (allocations reversed, audit kept),
+  sales/purchase invoice registration (数电/专票/普票) with partial & red-letter invoices, 已开票/未开票 tracking per
+  document, party and order.
 - **Dashboard**: 30-day & month sales and gross profit, AR/AP, overdue, inventory value, pending orders, trend chart,
   top customers, alerts (low stock, overdue, supplier licence expiry), recent activity.
 - **UX**: Simplified Chinese, collapsible sidebar, global search (⌘K) incl. CAS numbers, `/` to focus table search,
@@ -25,7 +27,7 @@ on 管家婆云进销存). Goal: a faster, industry-specific operational ERP tha
 
 ## Planned (prioritised)
 1. Multi-unit entry (吨/桶/kg) with conversions; ordered vs settled quantity on shipment; freight & extra cost allocation.
-2. Payment void/reversal; invoice records & status; bank account transfers; expense records.
+2. Bank account transfers; expense records; un-allocate without voiding; invoice import from the e-invoice platform.
 3. Customer-specific price lists; quotations/inquiries; sales & purchase contracts.
 4. Printable templates (delivery note, order, statement) with PDF export; configurable numbering.
 5. Warehouse transfers, stock counting workflow, batch hold/quality status, expiry alerts, product documents (SDS/TDS/COA).

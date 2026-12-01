@@ -1,4 +1,4 @@
-# Status — V0.1 (2026-11-30)
+# Status — V0.1 + payment void & invoices (2026-12-01)
 
 ## Working & tested
 | Area | Evidence |
@@ -15,9 +15,11 @@
 | Duplicate submission (same Idempotency-Key, sequential and 8 concurrent) | `test_idempotency_concurrency.py` |
 | Concurrent shipments cannot oversell; concurrent payments cannot over-allocate | same file |
 | Ledger invariants (balances = Σ movements, settled = Σ allocations, AR/AP identity, fulfilment counters) | `tests/helpers.check_invariants`, run in most tests |
+| Payment void: allocations reversed, balances/account/dashboard/order restored, statement reversal line, re-payment, return credits untouched, permissions, isolation | `tests/test_void_invoice.py` (4 tests), Playwright workflow |
+| Invoices: partial/full, tax split, duplicate number, over-invoicing, red-letter for returns, no blue/red mixing, wrong party, idempotency, void & re-register, permissions, isolation | `tests/test_void_invoice.py` (3 tests), Playwright workflow |
 | Frontend exact decimal arithmetic | `frontend/src/utils/decimal.test.ts` |
 
-Latest results: backend `pytest` 19 passed; frontend Vitest 4 passed; Playwright 2 passed (local Chrome, against seeded dev DB);
+Latest results: backend `pytest` 26 passed; frontend Vitest 5 passed; Playwright 2 passed (local Chrome, against seeded dev DB);
 `npm run build` OK; `alembic check` reports models and migrations in sync. All 23 UI routes were loaded in a browser with data.
 
 ## Not verified
@@ -26,8 +28,9 @@ Latest results: backend `pytest` 19 passed; frontend Vitest 4 passed; Playwright
 - GitHub Actions workflow has not run (no remote configured; nothing pushed).
 
 ## Known issues / limitations
-- Payments cannot be voided or reversed yet; mistakes need a compensating document (not yet available for payments).
-- No invoice tracking, freight/expense allocation, quotations, contracts, transfers, stock count workflow, PDF export
+- Allocations cannot be undone individually (void the payment and re-enter). Invoices are records only — no e-invoice
+  platform integration, no line-item goods detail on the invoice.
+- No freight/expense allocation, quotations, contracts, transfers, stock count workflow, PDF export
   (browser print only), multi-unit entry.
 - Customer/supplier list computes balances per row (N+1 queries) — fine for hundreds of parties, needs aggregation later.
 - Document numbers can have gaps after rolled-back transactions.
@@ -41,8 +44,9 @@ Latest results: backend `pytest` 19 passed; frontend Vitest 4 passed; Playwright
 ## Next priorities
 1. Customer validation session: confirm provisional rules in DECISIONS.md (costing method, tax-inclusive pricing, tolerance,
    roles, credit policy).
-2. Payment void/reversal + invoice records; opening AR/AP balances import.
+2. Opening AR/AP balances import; bank transfers & expenses.
 3. Multi-unit order entry and ordered-vs-settled quantity on shipments; freight allocation.
 4. Print templates (delivery note, order, statement) with PDF; numbering configuration.
 5. Warehouse transfer & stock count; batch hold/expiry; SDS/COA attachments.
 6. Run docker compose + CI on a machine with Docker; add E2E to CI with an ephemeral seeded DB.
+- The browser caches the user's permissions; the app now refreshes them from `/auth/me` on load.

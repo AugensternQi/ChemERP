@@ -83,6 +83,8 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
                 <Descriptions.Item label="出库成本"><Money v={p.cost} /></Descriptions.Item>
                 <Descriptions.Item label="已收款"><Money v={p.received_amount} /></Descriptions.Item>
                 <Descriptions.Item label="未收款"><Money v={p.outstanding_amount} color /></Descriptions.Item>
+                <Descriptions.Item label="已开票"><Money v={p.invoiced_amount} /></Descriptions.Item>
+                <Descriptions.Item label="未开票"><Money v={p.uninvoiced_amount} color /></Descriptions.Item>
               </Descriptions>
             </Card>
           </Col>

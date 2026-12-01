@@ -40,7 +40,19 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   tax-inclusive amounts (assumes the same VAT rate on both sides). Confirm before using profit figures for tax purposes.
 - **Provisional — Due date = document date + party payment terms (days).**
 - **Provisional — Revenue recognised at shipment** (出库确认收入) for dashboard and order profit.
-- Payment voiding/reversal and invoice tracking are not implemented yet.
+- **D-10 Decided — Payment void (作废) keeps the record.** Voiding sets `voided_at/void_date/void_reason`, reverses the
+  payment's allocations (`allocations.reversed_at`, items re-opened) and excludes the payment from all balances (party,
+  account, dashboard). Statements keep the original line (marked 已作废) and add a reversing line on the void date, so a
+  statement printed before the void can still be reproduced. Return-credit offsets are not affected.
+- **Provisional — Who may void:** permission `finance:void` = 系统管理员 + 总经理 only; finance clerks must ask.
+  A reason is mandatory and the action is audited. No partial "un-allocate" yet: void and re-enter instead.
+- **D-11 Provisional — Invoices are operational records, not a tax system.** 销项 (out, to customers) and 进项 (in, from
+  suppliers) invoices are registered against AR/AP open items (shipments/receipts). Partial invoicing allowed; returns are
+  covered by red-letter invoices (negative amounts) against the return's credit item; blue and red cannot be mixed on one
+  invoice. Tax split per invoice: tax = round(total × rate / (1 + rate), 2), amount = total − tax (per-line tax on the real
+  fapiao may differ by cents). Invoice numbers are unique per tenant (out) or per supplier (in) among non-voided records.
+  Invoicing does not change AR/AP balances; it tracks 已开票/未开票. Integration with the national e-invoice platform,
+  invoice verification (查验) and input-VAT certification (勾选认证) are out of scope until requested.
 
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.

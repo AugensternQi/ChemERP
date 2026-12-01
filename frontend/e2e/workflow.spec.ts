@@ -122,6 +122,32 @@ test('purchase-to-cash workflow', async ({ page }) => {
   await page.locator('.ant-table-row').filter({ hasText: CUS }).first().click()
   await expect(page.locator('.profit-card')).toContainText('¥250.00')
   await expect(page.locator('.profit-card')).toContainText('¥350.00')
+
+  // Void the receipt (admin has finance:void): receivable returns to 600
+  await page.goto('/finance/receipts')
+  await page.locator('.ant-table-row').filter({ hasText: CUS }).first().click()
+  await page.getByRole('button', { name: '作废收款' }).click()
+  await page.getByPlaceholder(/作废原因/).fill('E2E 录错金额')
+  await page.getByRole('button', { name: '确认作废' }).click()
+  await expect(page.getByText(/作废：E2E 录错金额/)).toBeVisible()
+  await page.goto('/finance/receivables')
+  await expect(page.locator('.ant-table-row').filter({ hasText: CUS })).toContainText('¥600.00')
+
+  // Register the sales invoice for the full shipment: 600 @13% -> 530.97 + 69.03
+  await page.goto('/finance/invoices/out')
+  await page.getByRole('button', { name: /登记发票/ }).click()
+  const imodal = page.getByRole('dialog')
+  await pickOption(page, imodal.getByLabel('客户', { exact: true }), CUS, CUS)
+  await imodal.getByLabel('发票号码').fill(`E2E${run}`)
+  await imodal.getByRole('button', { name: /全部蓝字全额/ }).click()
+  await expect(imodal.locator('.invoice-total')).toContainText('¥530.97')
+  await expect(imodal.locator('.invoice-total')).toContainText('¥69.03')
+  await imodal.getByRole('button', { name: '确认登记' }).click()
+  await expect(page.getByText(/已登记发票/)).toBeVisible()
+  await page.goto('/sales/orders')
+  await page.locator('.ant-table-row').filter({ hasText: CUS }).first().click()
+  await expect(page.locator('.profit-card')).toContainText('已开票')
+  await expect(page.locator('.profit-card')).toContainText('¥600.00')
 })
 
 test('sales user cannot see cost or approve', async ({ page }) => {

@@ -54,7 +54,7 @@ export default function Dashboard() {
         {k.gross_profit_30d !== undefined && <Col xs={12} lg={6}><Kpi title="近30天毛利" value={yuan(k.gross_profit_30d)}
           sub={<>毛利率 <Pct v={Number(k.sales_30d) ? div(k.gross_profit_30d, k.sales_30d, 4) : null} /> · 本月 ¥{fmt(k.gross_profit_month)}</>} /></Col>}
         {k.receivable !== undefined && <Col xs={12} lg={6}><Kpi title="应收账款" value={yuan(k.receivable)} tone={Number(k.overdue_receivable) > 0 ? 'warn' : ''}
-          sub={<>逾期 <span className="neg num">¥{fmt(k.overdue_receivable)}</span>（{k.overdue_count} 笔）</>} onClick={() => nav('/finance/receivables')} /></Col>}
+          sub={<>逾期 <span className="neg num">¥{fmt(k.overdue_receivable)}</span>（{k.overdue_count} 笔）· 未开票 ¥{fmt(k.uninvoiced_sales)}</>} onClick={() => nav('/finance/receivables')} /></Col>}
         {k.payable !== undefined && <Col xs={12} lg={6}><Kpi title="应付账款" value={yuan(k.payable)} onClick={() => nav('/finance/payables')} /></Col>}
         {k.inventory_value !== undefined && <Col xs={12} lg={6}><Kpi title="库存金额" value={yuan(k.inventory_value)} sub="按批次成本" onClick={() => nav('/inventory')} /></Col>}
         <Col xs={12} lg={6}><Kpi title="待处理销售订单" value={<span className="num">{k.pending_sales_orders}</span>} sub={`其中待审核 ${k.draft_sales_orders}`} onClick={() => nav('/sales/orders')} /></Col>

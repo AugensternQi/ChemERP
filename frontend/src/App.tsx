@@ -22,6 +22,7 @@ const Adjustments = L(() => import('./pages/inventory'), 'Adjustments')
 const PartyBalances = L(() => import('./pages/finance'), 'PartyBalances')
 const Payments = L(() => import('./pages/finance'), 'Payments')
 const Aging = L(() => import('./pages/finance'), 'Aging')
+const Invoices = L(() => import('./pages/finance/invoices'), 'Invoices')
 const Users = L(() => import('./pages/system'), 'Users')
 const AuditLogs = L(() => import('./pages/system'), 'AuditLogs')
 const Settings = L(() => import('./pages/system'), 'Settings')
@@ -67,6 +68,8 @@ export default function App() {
         <Route path="finance/receipts" element={<Payments kind="AR" key="rec" />} />
         <Route path="finance/payments" element={<Payments kind="AP" key="pay" />} />
         <Route path="finance/aging" element={<Aging />} />
+        <Route path="finance/invoices/out" element={<Invoices dir="out" key="inv-out" />} />
+        <Route path="finance/invoices/in" element={<Invoices dir="in" key="inv-in" />} />
         <Route path="system/users" element={<Users />} />
         <Route path="system/audit" element={<AuditLogs />} />
         <Route path="system/settings" element={<Settings />} />

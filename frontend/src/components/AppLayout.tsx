@@ -28,6 +28,7 @@ const MENU: Item[] = [
   { key: 'finance', label: '财务结算', icon: <BankOutlined />, perm: 'finance:read', children: [
     { key: '/finance/receivables', label: '应收账款' }, { key: '/finance/payables', label: '应付账款' },
     { key: '/finance/receipts', label: '收款单' }, { key: '/finance/payments', label: '付款单' },
+    { key: '/finance/invoices/out', label: '销项发票' }, { key: '/finance/invoices/in', label: '进项发票' },
     { key: '/finance/aging', label: '应收账龄' }] },
   { key: 'master', label: '基础资料', icon: <AppstoreOutlined />, perm: 'master:read', children: [
     { key: '/products', label: '商品' }, { key: '/customers', label: '客户' }, { key: '/suppliers', label: '供应商' },
@@ -79,7 +80,10 @@ export default function AppLayout() {
   const { collapsed, toggle } = useUi()
   const user = useAuth((s) => s.user)!
   const logout = useAuth((s) => s.logout)
+  const setUser = useAuth((s) => s.setUser)
   const can = useCan()
+  // Refresh role/permissions from the server on load so role changes apply without re-login.
+  useEffect(() => { http.get('/auth/me').then((r) => setUser(r.data)).catch(() => undefined) }, [])
   const nav = useNavigate()
   const loc = useLocation()
 

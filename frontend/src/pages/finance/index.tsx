@@ -11,6 +11,7 @@ import { useCan } from '../../store/auth'
 import { add, cmp, fmt, sub } from '../../utils/decimal'
 import { bizToday, dayjs, fmtDate, fmtDateTime, toApiDate } from '../../utils/date'
 import { PAY_METHODS } from '../../utils/labels'
+import { VoidButton } from './VoidButton'
 
 type Kind = 'AR' | 'AP'
 const T = {
@@ -57,6 +58,8 @@ function OpenItems({ kind, partyId }: { kind: Kind; partyId: number }) {
       { title: '金额', dataIndex: 'amount', align: 'right', render: (v) => <Money v={v} /> },
       { title: '已核销', dataIndex: 'settled_amount', align: 'right', render: (v) => <Money v={v} /> },
       { title: '未结', dataIndex: 'outstanding', align: 'right', render: (v) => <Money v={v} strong color /> },
+      { title: '已开票', dataIndex: 'invoiced_amount', align: 'right', render: (v) => <Money v={v} /> },
+      { title: '未开票', dataIndex: 'uninvoiced', align: 'right', render: (v) => (cmp(v, 0) !== 0 ? <span className="warn-text"><Money v={v} /></span> : <span className="muted">-</span>) },
       { title: '逾期', dataIndex: 'overdue_days', render: (v) => (v > 0 ? <Tag color={v > 60 ? 'red' : 'orange'}>{v}天</Tag> : '') },
     ]} />
   )
@@ -83,6 +86,7 @@ export function PartyBalances({ kind }: { kind: Kind }) {
           { title: '余额', dataIndex: 'balance', key: 'balance', align: 'right', render: (v) => <Money v={v} strong color /> },
           { title: '未核销预收/预付', dataIndex: 'unallocated', key: 'unallocated', align: 'right', render: (v) => (cmp(v, 0) > 0 ? <Money v={v} /> : <span className="muted">-</span>) },
           { title: '逾期金额', dataIndex: 'overdue', key: 'overdue', align: 'right', render: (v) => (cmp(v, 0) > 0 ? <span className="neg"><Money v={v} /></span> : <span className="muted">-</span>) },
+          { title: kind === 'AR' ? '应开未开票' : '未收到发票', dataIndex: 'uninvoiced', key: 'uninvoiced', align: 'right', render: (v) => (cmp(v, 0) !== 0 ? <Money v={v} /> : <span className="muted">-</span>) },
         ]} />
       <Drawer open={!!party} onClose={() => setParty(null)} size={980} title={party && `${party.name}`}
         extra={can('finance:write') && <Button type="primary" onClick={() => nav(`${K.payPage}?new=1&party=${party.party_id}`)}>登记{K.payLabel}</Button>}>
@@ -204,15 +208,21 @@ export function Payments({ kind }: { kind: Kind }) {
           { title: K.party, dataIndex: 'party_name', key: 'party_name' },
           { title: '账户', dataIndex: 'account_name', key: 'account_name' },
           { title: '方式', dataIndex: 'method', key: 'method' },
-          { title: '金额', dataIndex: 'amount', key: 'amount', align: 'right', render: (v) => <Money v={v} strong /> },
+          { title: '金额', dataIndex: 'amount', key: 'amount', align: 'right', render: (v, r) => <span className={r.voided ? 'voided' : ''}><Money v={v} strong /></span> },
+          { title: '状态', key: 'status', render: (_, r) => (r.voided ? <Tag>已作废</Tag> : <Tag color="green">有效</Tag>) },
           { title: '已核销', dataIndex: 'allocated_amount', key: 'allocated_amount', align: 'right', render: (v) => <Money v={v} /> },
           { title: '未核销', dataIndex: 'unallocated', key: 'unallocated', align: 'right', render: (v) => (cmp(v, 0) > 0 ? <Tag color="gold">¥{fmt(v)}</Tag> : <span className="muted">-</span>) },
           { title: '备注', dataIndex: 'remark', key: 'remark' },
         ]} />
       <PaymentModal kind={kind} open={open} partyId={party} onClose={() => { setOpen(false); if (sp.get('new')) setSp({}) }} />
       <Drawer open={!!detail} onClose={() => setDetail(null)} size={720} title={d && `${K.payLabel}单 ${d.doc_no}`}
-        extra={d && cmp(d.unallocated, 0) > 0 && can('finance:write') && <Button onClick={allocate}>自动核销剩余</Button>}>
+        extra={d && !d.voided && <Space>
+          {cmp(d.unallocated, 0) > 0 && can('finance:write') && <Button onClick={allocate}>自动核销剩余</Button>}
+          <VoidButton url={`/finance/payments/${d.id}/void`} label={`作废${K.payLabel}`}
+            warning={`作废将撤销该单据的全部核销（¥${fmt(d.allocated_amount)}），相关单据恢复为未结。`} />
+        </Space>}>
         {d && (<>
+          {d.voided && <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={`已于 ${d.void_date} 作废：${d.void_reason}`} description={`操作人 ${d.voided_by_name ?? ''} · ${fmtDateTime(d.voided_at)}。该单据不计入余额。`} />}
           <Descriptions size="small" column={2} bordered>
             <Descriptions.Item label={K.party}>{d.party_name}</Descriptions.Item><Descriptions.Item label="日期">{fmtDate(d.biz_date)}</Descriptions.Item>
             <Descriptions.Item label="金额"><Money v={d.amount} strong /></Descriptions.Item><Descriptions.Item label="账户">{d.account_name}</Descriptions.Item>
@@ -222,7 +232,9 @@ export function Payments({ kind }: { kind: Kind }) {
           <Card size="small" title="核销明细" style={{ marginTop: 12 }}>
             <Table<any> size="small" rowKey="id" pagination={false} dataSource={d.allocations} columns={[
               { title: '单据', dataIndex: 'item_doc_no', render: (v) => <span className="mono">{v}</span> }, { title: '订单', dataIndex: 'order_doc_no' },
-              { title: '核销金额', dataIndex: 'amount', align: 'right', render: (v) => <Money v={v} /> }, { title: '时间', dataIndex: 'created_at', render: fmtDateTime },
+              { title: '核销金额', dataIndex: 'amount', align: 'right', render: (v, a) => <span className={a.reversed_at ? 'voided' : ''}><Money v={v} /></span> },
+              { title: '时间', dataIndex: 'created_at', render: fmtDateTime },
+              { title: '', dataIndex: 'reversed_at', render: (v) => v && <Tag>已撤销</Tag> },
             ]} />
           </Card>
         </>)}

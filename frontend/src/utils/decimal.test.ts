@@ -28,3 +28,18 @@ describe('decimal', () => {
     expect(round('3.335', 2)).toBe('3.34')
   })
 })
+
+describe('invoice tax split (must match backend split_tax)', () => {
+  // inline to avoid importing React components into the node test environment
+  const splitTax = (total: string, rate: string) => {
+    const tax = div(mul(total, rate, 6), add('1', rate), 2)
+    return { tax, amount: sub(total, tax) }
+  }
+  it('splits tax-inclusive totals', () => {
+    expect(splitTax('565.00', '0.13')).toEqual({ tax: '65.00', amount: '500.00' })
+    expect(splitTax('1000.00', '0.13')).toEqual({ tax: '115.04', amount: '884.96' })
+    expect(splitTax('-100.00', '0.13')).toEqual({ tax: '-11.50', amount: '-88.50' })
+    expect(splitTax('109.00', '0.09')).toEqual({ tax: '9.00', amount: '100.00' })
+    expect(splitTax('50.00', '0')).toEqual({ tax: '0.00', amount: '50.00' })
+  })
+})
