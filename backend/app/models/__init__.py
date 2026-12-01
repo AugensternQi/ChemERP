@@ -11,3 +11,5 @@ from app.models.trade import (CostAdjustment, CostAdjustmentLine, DocCharge, Pur
                               SalesReturnLine, SalesShipment, SalesShipmentLine)
 from app.models.commercial import (Attachment, Contract, ContractLine, Inquiry, InquiryLine, Quotation,  # noqa: F401
                                    QuotationLine, SupplierQuote, SupplierQuoteLine)
+from app.models.logistics import (Delivery, DeliveryEvent, DeliverySignedLine, Driver, LogisticsProvider,  # noqa: F401
+                                  Vehicle)

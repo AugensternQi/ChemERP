@@ -31,6 +31,11 @@ def _validate_refs(ctx: Ctx, data: BaseModel):
         get_owned(ctx, ProductCategory, data.parent_id, "上级分类")
     if getattr(data, "salesperson_id", None):
         get_owned(ctx, User, data.salesperson_id, "业务员")
+    if getattr(data, "supplier_id", None):
+        get_owned(ctx, Supplier, data.supplier_id, "供应商")
+    if getattr(data, "provider_id", None):
+        from app.models import LogisticsProvider
+        get_owned(ctx, LogisticsProvider, data.provider_id, "物流商")
 
 
 def make_crud(path: str, model, schema: type[BaseModel], label: str, write_perm: str, search_cols: list,
@@ -360,3 +365,24 @@ def set_units(product_id: int, data: UnitsIn, ctx: Ctx = Depends(require("produc
     audit(ctx, "update", "product_units", p.id, f"设置商品单位：{p.name} " + "，".join(f"1{r.unit}={r.factor.normalize()}{p.base_unit}" for r in rows))
     commit_or_conflict(ctx)
     return {"items": ser(unit_options(ctx, p))}
+
+
+# --- logistics master data ----------------------------------------------------------------
+from app.models import Driver, LogisticsProvider, Vehicle  # noqa: E402
+from app.schemas.master import DriverIn, LogisticsProviderIn, VehicleIn  # noqa: E402
+
+
+def _enrich_logi(ctx: Ctx, items: list[dict]):
+    names = dict(ctx.db.execute(select(LogisticsProvider.id, LogisticsProvider.name)
+                                .where(LogisticsProvider.tenant_id == ctx.tenant_id)).all())
+    for i in items:
+        if "provider_id" in i:
+            i["provider_name"] = names.get(i["provider_id"])
+
+
+make_crud("/logistics-providers", LogisticsProvider, LogisticsProviderIn, "物流商", "logistics:write",
+          [LogisticsProvider.name, LogisticsProvider.contact_name], default_sort=[LogisticsProvider.name])
+make_crud("/vehicles", Vehicle, VehicleIn, "车辆", "logistics:write", [Vehicle.plate_no, Vehicle.vehicle_type],
+          enrich=_enrich_logi, default_sort=[Vehicle.plate_no])
+make_crud("/drivers", Driver, DriverIn, "司机", "logistics:write", [Driver.name, Driver.phone],
+          enrich=_enrich_logi, default_sort=[Driver.name])

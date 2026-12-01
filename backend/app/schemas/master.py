@@ -97,3 +97,35 @@ class UserIn(BaseModel):
     phone: str | None = None
     password: str | None = Field(default=None, min_length=6, max_length=100)
     is_active: bool = True
+
+
+class LogisticsProviderIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    supplier_id: int | None = None
+    contact_name: str | None = None
+    phone: str | None = None
+    hazmat_license_no: str | None = None
+    license_expiry: date | None = None
+    remark: str | None = None
+    is_active: bool = True
+
+
+class VehicleIn(BaseModel):
+    provider_id: int | None = None
+    plate_no: str = Field(min_length=1, max_length=20)
+    vehicle_type: str | None = None
+    is_hazmat: bool = False
+    capacity_kg: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=4)
+    permit_expiry: date | None = None
+    remark: str | None = None
+    is_active: bool = True
+
+
+class DriverIn(BaseModel):
+    provider_id: int | None = None
+    name: str = Field(min_length=1, max_length=50)
+    phone: str | None = None
+    qualification_no: str | None = None
+    qualification_expiry: date | None = None
+    remark: str | None = None
+    is_active: bool = True

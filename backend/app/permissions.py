@@ -4,7 +4,7 @@ ALL_PERMISSIONS = {
     "master:read", "product:write", "customer:write", "supplier:write", "warehouse:write", "account:write",
     "purchase:read", "purchase:write", "purchase:approve", "purchase:receive", "purchase:return",
     "sales:read", "sales:read_all", "sales:price", "sales:write", "sales:approve", "sales:ship", "sales:return",
-    "inventory:read", "inventory:adjust", "inventory:reserve", "quality:read", "quality:write",
+    "inventory:read", "inventory:adjust", "inventory:reserve", "quality:read", "quality:write", "logistics:write",
     "finance:read", "finance:write", "finance:void", "finance:opening",
     "cost:view", "profit:view", "charge:write", "credit:override", "audit:view", "user:manage", "dashboard:view",
 }
@@ -30,7 +30,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     # Warehouse staff ship sales orders but do not see selling prices (no sales:price).
     "warehouse": {"master:read", "warehouse:write", "purchase:read", "purchase:receive", "purchase:return",
                   "sales:read", "sales:read_all", "sales:ship", "sales:return", "inventory:read",
-                  "inventory:adjust", "inventory:reserve", "quality:read", "quality:write"},
+                  "inventory:adjust", "inventory:reserve", "quality:read", "quality:write", "logistics:write"},
     "finance": {"master:read", "account:write", "purchase:read", "sales:read", "sales:read_all", "sales:price",
                 "inventory:read", "finance:read", "finance:write", "finance:opening", "cost:view", "profit:view",
                 "charge:write", "dashboard:view", "audit:view"},

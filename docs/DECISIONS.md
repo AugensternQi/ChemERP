@@ -148,6 +148,20 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
 - **Decided — Multi-row balance locks are taken in id order** (deadlock avoidance); purchase receipts of sales-linked POs
   lock PO → sales order → balances.
 
+## Logistics & printing (D-22)
+- **Decided — 运单 (delivery)** is a tracking record attached 1:1 to a posted sales shipment (prefix YD): pending →
+  in_transit → delivered, plus exception; events are append-only. Proof of delivery records the signer and signed quantity
+  per shipment line (default = settled qty) and photos/scans as attachments (`delivery`, category `pod`). A signed quantity
+  that differs from the settled quantity only **flags** the delivery — the posted shipment is never changed; corrections
+  go through sales returns.
+- **Provisional — Compliance checks on dispatch:** shipments containing products flagged hazardous require a vehicle marked
+  as a hazmat vehicle; providers/vehicles/drivers with an expired licence/permit/qualification cannot be assigned. These
+  are operational guards, not a claim of regulatory compliance.
+- **Decided — Print/PDF:** one server-side data builder (`services/printing.py`) feeds the browser print page and the PDF
+  (reportlab, built-in CID font STSong-Light, no font files). Delivery notes show ordered (entry unit + base), delivered
+  (physical) and settlement quantities, batch and package count; prices only with `sales:price` and when requested
+  (warehouse copy has none). Amounts in words (大写) on orders and quotations.
+
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.
   Exceeding requires `credit:override` (总经理/管理员) and is written to the audit log.

@@ -13,6 +13,7 @@ import { DirectShipModal, LinkedPOs, ProcurementModal } from './procurement'
 import { CostAdjustModal } from './CostAdjustModal'
 import { ReserveModal } from '../inventory/stock'
 import { Attachments } from '../../components/Attachments'
+import { ShipmentDeliveryLink } from '../logistics'
 import { KIND, type Kind } from './OrderForm'
 
 export default function OrderDetail({ kind }: { kind: Kind }) {
@@ -61,7 +62,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
           {o.status === 'partial' && can(K.write) && <Button onClick={() => confirm('close', '关闭订单', '关闭后剩余数量不再执行')}>关闭订单</Button>}
           {['draft', 'approved'].includes(o.status) && can(K.write) && <Button danger onClick={() => confirm('cancel', '作废', '作废后不可恢复')}>作废</Button>}
           {can(K.write) && <Button icon={<CopyOutlined />} onClick={() => nav(`${K.base}/new?copy=${o.id}`)}>复制</Button>}
-          <Button icon={<PrinterOutlined />} onClick={() => window.print()}>打印</Button>
+          <Button icon={<PrinterOutlined />} onClick={() => window.open(`/print/${isSales ? 'sales_order' : 'purchase_order'}/${o.id}`, '_blank')}>打印/PDF</Button>
         </Space>} />
 
       {isSales && p?.low_margin && (
@@ -163,8 +164,9 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
                       补录 {a.doc_no}{a.total_amount !== undefined && cmp(a.total_amount, 0) ? ` ¥${fmt(a.total_amount)}` : ''}{a.customer_amount && cmp(a.customer_amount, 0) ? ` 收客户 ¥${fmt(a.customer_amount)}` : ''}</Tag>))}
                 </> },
                 ...(isSales && docs[0]?.cost_amount !== undefined ? [{ title: '成本', dataIndex: 'cost_amount', render: (v: string) => <Money v={v} /> }] : []),
-                ...(isSales ? [{ title: '物流', render: (_: any, d: any) => [d.carrier, d.vehicle_no, d.driver].filter(Boolean).join(' / ') || '-' }] : []),
+                ...(isSales ? [{ title: '物流', render: (_: any, d: any) => <Space size={4}>{[d.carrier, d.vehicle_no].filter(Boolean).join(' / ')}<ShipmentDeliveryLink shipment={d} /></Space> }] : []),
                 { title: '', render: (_, d) => <Space size={10}>
+                  <a onClick={() => window.open(`/print/${isSales ? 'delivery_note' : 'purchase_receipt'}/${d.id}`, '_blank')}>{isSales ? '送货单' : '入库单'}</a>
                   {can(returnPerm) && !d.direct_receipt_id && <a onClick={() => setRetDoc(d)}>退货</a>}
                   {can('charge:write') && <a onClick={() => setAdjDoc(d)}>补录费用</a>}
                 </Space> },

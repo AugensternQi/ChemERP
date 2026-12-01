@@ -29,6 +29,11 @@ const AuditLogs = L(() => import('./pages/system'), 'AuditLogs')
 const Settings = L(() => import('./pages/system'), 'Settings')
 const DataImports = L(() => import('./pages/system/imports'))
 const Demand = L(() => import('./pages/trade/demand'))
+const PrintPage = L(() => import('./pages/Print'))
+const Providers = L(() => import('./pages/logistics'), 'Providers')
+const Vehicles = L(() => import('./pages/logistics'), 'Vehicles')
+const Drivers = L(() => import('./pages/logistics'), 'Drivers')
+const Deliveries = L(() => import('./pages/logistics'), 'Deliveries')
 const Inquiries = L(() => import('./pages/commercial'), 'Inquiries')
 const Quotations = L(() => import('./pages/commercial'), 'Quotations')
 const SupplierQuotes = L(() => import('./pages/commercial'), 'SupplierQuotes')
@@ -55,6 +60,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/print/:type/:id" element={<RequireAuth><Suspense fallback={<Skeleton active />}><PrintPage /></Suspense></RequireAuth>} />
       <Route element={<RequireAuth><Suspense fallback={<Skeleton active style={{ padding: 24 }} />}><AppLayout /></Suspense></RequireAuth>}>
         <Route index element={<Home />} />
         <Route path="products" element={<Products />} />
@@ -71,6 +77,10 @@ export default function App() {
         <Route path="sales/contracts" element={<Contracts kind="sales" key="ctr-s" />} />
         <Route path="purchase/quotes" element={<SupplierQuotes />} />
         <Route path="purchase/contracts" element={<Contracts kind="purchase" key="ctr-p" />} />
+        <Route path="logistics/deliveries" element={<Deliveries />} />
+        <Route path="logistics/providers" element={<Providers />} />
+        <Route path="logistics/vehicles" element={<Vehicles />} />
+        <Route path="logistics/drivers" element={<Drivers />} />
         <Route path="sales/shipments" element={<DocList kind="sales" type="fulfil" key="ssh" />} />
         <Route path="sales/returns" element={<DocList kind="sales" type="return" key="srt" />} />
         <Route path="purchase/orders" element={<OrderList kind="purchase" key="po" />} />

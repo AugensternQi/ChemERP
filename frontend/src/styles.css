@@ -104,3 +104,23 @@ body { color: var(--ink); background: #f3f5f7; -webkit-font-smoothing: antialias
 .charges-box { margin-top: 12px; padding: 10px; background: #fafbfc; border: 1px dashed var(--line); border-radius: 6px; }
 
 .attach-row { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+.print-wrap { background: #f0f2f5; min-height: 100vh; padding: 16px; }
+.print-toolbar { margin-bottom: 12px; }
+.print-sheet { background: #fff; width: 200mm; min-height: 270mm; margin: 0 auto; padding: 10mm 12mm; color: #000; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.ps-company { text-align: center; font-size: 16px; }
+.ps-title { text-align: center; font-size: 22px; font-weight: 600; letter-spacing: 4px; margin: 4px 0; }
+.ps-sub { text-align: center; font-size: 11px; color: #444; margin-bottom: 8px; }
+.ps-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; line-height: 1.8; }
+.ps-table { width: 100%; border-collapse: collapse; }
+.ps-table th, .ps-table td { border: 1px solid #000; padding: 3px 4px; }
+.ps-table th { background: #eee; font-weight: 600; }
+.ps-table .a-r { text-align: right; } .ps-table .a-c { text-align: center; }
+.ps-totals { display: flex; gap: 24px; justify-content: flex-end; margin-top: 6px; }
+.ps-note { font-size: 11px; color: #333; margin-top: 4px; }
+.ps-sign { display: flex; justify-content: space-between; margin-top: 28px; }
+.ps-line { display: inline-block; width: 110px; border-bottom: 1px solid #000; }
+@media print {
+  .print-wrap { background: #fff; padding: 0; }
+  .print-sheet { box-shadow: none; width: auto; min-height: 0; padding: 0; }
+  @page { size: A4; margin: 10mm; }
+}

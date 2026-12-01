@@ -1,5 +1,5 @@
 import {
-  AppstoreOutlined, AuditOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
+  AppstoreOutlined, AuditOutlined, CarOutlined, BankOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, SettingOutlined, ShoppingCartOutlined, ShopOutlined, UserOutlined,
 } from '@ant-design/icons'
 import { AutoComplete, Avatar, Dropdown, Input, Layout, Menu, Skeleton, Space, Tag } from 'antd'
@@ -31,6 +31,9 @@ const MENU: Item[] = [
     { key: '/inventory/trace', label: '批次追溯' }, { key: '/inventory/reservations', label: '锁库记录' },
     { key: '/inventory/transfers', label: '库存调拨' }, { key: '/inventory/counts', label: '库存盘点' },
     { key: '/inventory/movements', label: '库存流水' }, { key: '/inventory/adjustments', label: '库存调整' }] },
+  { key: 'logistics', label: '物流管理', icon: <CarOutlined />, perm: 'sales:read', children: [
+    { key: '/logistics/deliveries', label: '发货跟踪' }, { key: '/logistics/providers', label: '物流商', perm: 'master:read' },
+    { key: '/logistics/vehicles', label: '车辆', perm: 'master:read' }, { key: '/logistics/drivers', label: '司机', perm: 'master:read' }] },
   { key: 'finance', label: '财务结算', icon: <BankOutlined />, perm: 'finance:read', children: [
     { key: '/finance/receivables', label: '应收账款' }, { key: '/finance/payables', label: '应付账款' },
     { key: '/finance/receipts', label: '收款单' }, { key: '/finance/payments', label: '付款单' },

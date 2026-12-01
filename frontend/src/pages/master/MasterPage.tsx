@@ -10,11 +10,12 @@ import { ListPage } from '../../components/ListPage'
 import { useCan } from '../../store/auth'
 import { dayjs } from '../../utils/date'
 import { ImportButton } from '../../components/ImportWizard'
+import { EntitySelect } from '../../components/EntitySelect'
 
 export interface Field {
   name: string
   label: string
-  type?: 'text' | 'decimal' | 'int' | 'select' | 'switch' | 'date' | 'textarea' | 'user' | 'category'
+  type?: 'text' | 'decimal' | 'int' | 'select' | 'switch' | 'date' | 'textarea' | 'user' | 'category' | 'provider' | 'supplier'
   required?: boolean
   span?: number
   options?: { value: any; label: string }[]
@@ -44,7 +45,10 @@ interface Props {
 function FieldInput({ f, ...rest }: { f: Field } & Record<string, any>) {
   const { data: users } = useQuery({ queryKey: ['users'], queryFn: async () => (await http.get('/users')).data, enabled: f.type === 'user' })
   const { data: cats } = useQuery({ queryKey: ['/product-categories', 'all'], queryFn: async () => (await http.get('/product-categories', { params: { page_size: 200 } })).data, enabled: f.type === 'category' })
+  const { data: provs } = useQuery({ queryKey: ['/logistics-providers', 'all'], queryFn: async () => (await http.get('/logistics-providers', { params: { page_size: 200 } })).data, enabled: f.type === 'provider' })
   switch (f.type) {
+    case 'provider': return <Select {...rest} allowClear options={provs?.items.map((c: any) => ({ value: c.id, label: c.name }))} />
+    case 'supplier': return <EntitySelect kind="suppliers" allowClear {...rest} />
     case 'decimal': return <Input {...rest} inputMode="decimal" placeholder={f.placeholder} suffix={f.addon} />
     case 'int': return <InputNumber {...rest} style={{ width: '100%' }} min={0} precision={0} suffix={f.addon} />
     case 'select': return <Select {...rest} options={f.options} allowClear placeholder={f.placeholder} />
