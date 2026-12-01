@@ -64,6 +64,45 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   requires customer/supplier write permission. Permission `finance:opening`: admin, 总经理, 财务.
 - Opening stock already exists as inventory adjustments with reason “期初库存”; there is no separate Excel import for it yet.
 
+## Data migration (D-13)
+- **Decided — One import framework** (`services/imports.py`): template → parse → validate all rows → dry-run preview or
+  post everything in ONE transaction. Any error = nothing written. Imports of the same type are serialized per tenant with
+  a Postgres advisory lock; `Idempotency-Key` per import; every posted import is recorded in `import_batches` (also opening
+  AR/AP). Excel numbers/dates are parsed strictly (no float rounding; too many decimals = error).
+- **Provisional — Customers/suppliers:** matched by code; mode 报错/更新/跳过; on update blank cells never overwrite.
+- **Provisional — Opening stock:** one row per warehouse + product + batch; value = 金额 if given, else qty × 单位成本, else
+  qty × product reference purchase price; both given must agree within ¥0.01. Posted as “期初库存” adjustments (one per
+  warehouse and date). A (warehouse, product, batch) cannot get opening stock twice, nor once it has stock from business.
+- **Provisional — Opening bank/cash:** accounts matched by name; opening balance is locked (import and manual edit) once the
+  account has any receipt/payment.
+
+## Units & settlement (D-14)
+- **Decided — Stock in base unit, prices as entered.** Extra units per product (`product_units`, e.g. 1 吨 = 1000 kg) plus
+  the package unit. Order lines store unit, factor, unit qty and entry price; base qty = unit qty × factor (4 dp). Every value
+  is `round(base_qty × entry_price / factor, 2)`, so per-ton/per-drum pricing bills exactly (¥100/桶 × 1000 桶 = ¥100,000).
+- **Decided — Delivered vs settled.** Receipt/shipment `qty` moves stock; `settle_qty` (default = qty) drives AP/AR and
+  purchase inventory value (weight gains/losses change unit cost). Settled qty may not exceed delivered qty by more than the
+  over-delivery tolerance. FIFO splits divide settled qty and value across batches exactly. Returns are physical quantities
+  credited proportionally to the original document's settled value.
+
+## Freight & charges (D-15)
+- **Decided — Charges are payables.** Each charge on a receipt/shipment posts an AP open item to its payee (receipt default:
+  the goods supplier; shipments must name a carrier supplier).
+- **Provisional — Landed cost:** receipt charges are allocated to lines by amount (default) or quantity and added to
+  inventory value. Shipment freight paid by us is a cost of sale on the order (reduces gross profit), not inventory.
+- Not yet: charges entered after posting (late freight invoices), freight billed to customers, purchase-return freight refunds
+  (returned goods leave at current batch cost incl. allocated freight).
+
+## Sales-linked purchasing & direct shipment (D-16)
+- **Decided — Linking:** purchase order lines may reference sales order lines; POs reference their sales order. Suggestion =
+  open sales qty − qty on active linked POs − free stock (on hand minus other orders’ reservations, non-virtual warehouses).
+- **Decided — Direct shipment:** a direct-ship PO is fulfilled by one action that posts a purchase receipt and a sales
+  shipment in one transaction through a system virtual warehouse (`DIRECT`, hidden from pickers), with the same batch, so
+  cost, payables, receivables and the movement ledger stay complete and stock nets to zero. Supplier and customer settlement
+  quantities are separate. Direct PO quantity is capped by the open sales quantity (+ tolerance).
+- **Provisional:** direct-ship confirmation requires `purchase:receive` + `sales:ship` (仓管/总经理/管理员); purchasers
+  can read all sales orders to buy against them; linked (non-direct) purchases do not hard-reserve the received stock.
+
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.
   Exceeding requires `credit:override` (总经理/管理员) and is written to the audit log.

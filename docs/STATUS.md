@@ -1,4 +1,4 @@
-# Status — V0.1 + payment void, invoices, opening balances (2026-12-01)
+# Status — V0.2 checkpoint (2026-12-01)
 
 ## Working & tested
 | Area | Evidence |
@@ -18,9 +18,13 @@
 | Payment void: allocations reversed, balances/account/dashboard/order restored, statement reversal line, re-payment, return credits untouched, permissions, isolation | `tests/test_void_invoice.py` (4 tests), Playwright workflow |
 | Invoices: partial/full, tax split, duplicate number, over-invoicing, red-letter for returns, no blue/red mixing, wrong party, idempotency, void & re-register, permissions, isolation | `tests/test_void_invoice.py` (3 tests), Playwright workflow |
 | Opening AR/AP: dry run, posting, advances offset, aging/statement/payment, all-or-nothing validation, duplicates & idempotency, auto-create parties, Excel import (row numbers, float cells, blank rows, bad header), void & re-import, apply-credits, permissions, isolation | `tests/test_opening.py` (8 tests), `frontend/e2e/opening.spec.ts` |
+| Imports: customers/suppliers (create/update/skip, blank-no-overwrite, validation), opening stock (valuation rules, duplicates, batches with activity, 4 concurrent uploads post once), opening cash (lock after payments), idempotency, templates, history | `tests/test_imports.py` (9), `e2e/imports.spec.ts` |
+| Units & settlement: unit setup/validation, ton & drum pricing exact, weight gain/loss on receipt & shipment, tolerance, proportional returns, FIFO split | `tests/test_units_settlement.py` (5), `e2e/units.spec.ts` |
+| Freight: landed-cost allocation by amount/qty, carrier payables, outbound freight in profit/dashboard, zero-value fallback, isolation | `tests/test_charges.py` (3), `e2e/units.spec.ts` |
+| Sales-linked purchasing & direct shipment: suggestions, linking rules, atomic receipt+shipment, partial, rollback on over-delivery, idempotent & concurrent retries, permissions, isolation | `tests/test_procurement.py` (4), `e2e/procurement.spec.ts` |
 | Frontend exact decimal arithmetic | `frontend/src/utils/decimal.test.ts` |
 
-Latest results: backend `pytest` 34 passed; frontend Vitest 5 passed; Playwright 3 passed (local Chrome, against seeded dev DB);
+Latest results: backend `pytest` 55 passed; frontend Vitest 5 passed; Playwright 6 passed (local Chrome, against seeded dev DB);
 `npm run build` OK; `alembic check` reports models and migrations in sync. All 23 UI routes were loaded in a browser with data.
 
 ## Not verified
@@ -31,7 +35,8 @@ Latest results: backend `pytest` 34 passed; frontend Vitest 5 passed; Playwright
 ## Known issues / limitations
 - Allocations cannot be undone individually (void the payment and re-enter). Invoices are records only — no e-invoice
   platform integration, no line-item goods detail on the invoice.
-- No freight/expense allocation, quotations, contracts, transfers, stock count workflow, PDF export
+- Freight can only be entered when posting the receipt/shipment (no late freight invoices yet).
+- No expense records, quotations, contracts, transfers, stock count workflow, PDF export
   (browser print only), multi-unit entry.
 - Customer/supplier list computes balances per row (N+1 queries) — fine for hundreds of parties, needs aggregation later.
 - Document numbers can have gaps after rolled-back transactions.
@@ -47,9 +52,9 @@ Latest results: backend `pytest` 34 passed; frontend Vitest 5 passed; Playwright
 ## Next priorities
 1. Customer validation session: confirm provisional rules in DECISIONS.md (costing method, tax-inclusive pricing, tolerance,
    roles, credit policy).
-2. Customer/supplier/opening-stock Excel import (needed for a full migration from 管家婆); bank transfers & expenses.
-3. Multi-unit order entry and ordered-vs-settled quantity on shipments; freight allocation.
-4. Print templates (delivery note, order, statement) with PDF; numbering configuration.
+2. Bank transfers & expense records; late freight allocation.
+3. Delivery note / receipt print templates showing delivered and settled weights; PDF export.
+4. Numbering configuration; quotations and contracts.
 5. Warehouse transfer & stock count; batch hold/expiry; SDS/COA attachments.
 6. Run docker compose + CI on a machine with Docker; add E2E to CI with an ephemeral seeded DB.
 - The browser caches the user's permissions; the app now refreshes them from `/auth/me` on load.
