@@ -9,3 +9,5 @@ from app.models.master import (Customer, FinanceAccount, Product, ProductCategor
 from app.models.trade import (CostAdjustment, CostAdjustmentLine, DocCharge, PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, PurchaseReceiptLine,  # noqa: F401
                               PurchaseReturn, PurchaseReturnLine, SalesOrder, SalesOrderLine, SalesReturn,
                               SalesReturnLine, SalesShipment, SalesShipmentLine)
+from app.models.commercial import (Attachment, Contract, ContractLine, Inquiry, InquiryLine, Quotation,  # noqa: F401
+                                   QuotationLine, SupplierQuote, SupplierQuoteLine)

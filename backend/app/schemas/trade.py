@@ -15,6 +15,7 @@ class OrderLineIn(BaseModel):
 
 class PurchaseOrderIn(BaseModel):
     supplier_id: int
+    contract_id: int | None = None
     order_date: date | None = None
     expected_date: date | None = None
     remark: str | None = None
@@ -23,6 +24,7 @@ class PurchaseOrderIn(BaseModel):
 
 class SalesOrderIn(BaseModel):
     customer_id: int
+    contract_id: int | None = None
     salesperson_id: int | None = None
     order_date: date | None = None
     delivery_date: date | None = None

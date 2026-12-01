@@ -58,3 +58,10 @@ Latest results: backend `pytest` 55 passed; frontend Vitest 5 passed; Playwright
 5. Warehouse transfer & stock count; batch hold/expiry; SDS/COA attachments.
 6. Run docker compose + CI on a machine with Docker; add E2E to CI with an ephemeral seeded DB.
 - The browser caches the user's permissions; the app now refreshes them from `/auth/me` on load.
+
+## V0.3 in progress (2026-11-30)
+- Done: late cost adjustments / customer freight / profit split / tolerances / purchaser data access (1fda5c9);
+  inventory control: batches, holds, FEFO, reservations, transfers, counts, trace (cb1b667);
+  inquiries, quotations, supplier quotes, contracts, attachments — backend + API tests only (no UI yet).
+- Next: commercial UI; logistics & print/PDF; chemical documents & complaints (services/quality.py is a stub);
+  BI reports beyond /api/reports/profit-summary; seed data and E2E for the new modules.

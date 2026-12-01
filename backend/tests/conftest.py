@@ -1,6 +1,7 @@
 import os
 import uuid
 
+os.environ.setdefault("CHEMERP_ATTACHMENT_DIR", "/tmp/chemerp-test-attachments")
 os.environ.setdefault("CHEMERP_DATABASE_URL", "postgresql+psycopg://chemerp:chemerp@localhost:5432/chemerp_test")
 
 import pytest  # noqa: E402

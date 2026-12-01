@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 720
     business_tz: str = "Asia/Shanghai"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # Local attachment store (contract scans, SDS/COA PDFs, proof of delivery). Not in git; back it up with the DB.
+    attachment_dir: str = "var/attachments"
+    attachment_max_mb: int = 20
 
 
 settings = Settings()

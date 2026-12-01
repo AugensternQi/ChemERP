@@ -65,6 +65,8 @@ def create_order(ctx: Ctx, data: SalesOrderIn, idem: str | None) -> tuple[SalesO
                     delivery_date=data.delivery_date, delivery_address=data.delivery_address or cust.delivery_address,
                     remark=data.remark, status="draft", created_by=ctx.user.id, idempotency_key=idem)
     _fill_lines(ctx, so, data)
+    from app.services.commercial import check_order_contract
+    so.contract_id = getattr(check_order_contract(ctx, data.contract_id, "sales", cust.id), "id", None)
     ctx.db.add(so)
     ctx.db.flush()
     audit(ctx, "create", "sales_order", so.id, f"新建销售订单 {cust.name} ¥{so.total_amount}", so.doc_no)
@@ -82,6 +84,8 @@ def update_order(ctx: Ctx, so_id: int, data: SalesOrderIn) -> SalesOrder:
     if data.order_date:
         so.order_date = data.order_date
     _fill_lines(ctx, so, data)
+    from app.services.commercial import check_order_contract
+    so.contract_id = getattr(check_order_contract(ctx, data.contract_id, "sales", cust.id), "id", None)
     audit(ctx, "update", "sales_order", so.id, f"修改销售订单 ¥{so.total_amount}", so.doc_no)
     return so
 

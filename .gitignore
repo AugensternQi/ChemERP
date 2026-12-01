@@ -17,3 +17,5 @@ playwright-report/
 .DS_Store
 .idea/
 .vscode/
+# Attachment store (uploaded files)
+backend/var/

@@ -55,6 +55,8 @@ class PurchaseOrder(_OrderMixin, Base):
     sales_order_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sales_orders.id"), index=True)
     direct_ship: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     ship_to_address: Mapped[str | None] = mapped_column(String(300))
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("contracts.id"), index=True)
+    supplier_quote_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("supplier_quotes.id"))
     lines: Mapped[list["PurchaseOrderLine"]] = relationship(
         back_populates="order", order_by="PurchaseOrderLine.line_no", cascade="all, delete-orphan"
     )
@@ -151,6 +153,8 @@ class SalesOrder(_OrderMixin, Base):
     delivery_date: Mapped[date | None] = mapped_column(Date)
     delivery_address: Mapped[str | None] = mapped_column(String(300))
     expected_cost: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("contracts.id"), index=True)
+    quotation_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("quotations.id"))
     lines: Mapped[list["SalesOrderLine"]] = relationship(
         back_populates="order", order_by="SalesOrderLine.line_no", cascade="all, delete-orphan"
     )
