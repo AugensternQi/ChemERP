@@ -1,5 +1,5 @@
 import { PlusOutlined } from '@ant-design/icons'
-import { Button, Card, Drawer, Form, Input, Select, Switch, Table, Tag, message, InputNumber } from 'antd'
+import { Button, Card, Col, Drawer, Form, Input, Row, Select, Switch, Table, Tag, message, InputNumber } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
 import { http, notifyError } from '../../api/client'
@@ -76,27 +76,72 @@ export function AuditLogs() {
   )
 }
 
+const pct = (v: any) => (v === null || v === undefined || v === '' ? undefined : Number(v) * 100)
+const frac = (v: any) => (v === null || v === undefined || v === '' ? null : (Number(v) / 100).toFixed(4))
+
 export function Settings() {
   const [form] = Form.useForm()
   const { data } = useQuery({ queryKey: ['settings'], queryFn: async () => (await http.get('/settings')).data })
-  useEffect(() => { if (data) form.setFieldsValue({ company_name: data.company_name, tol: Number(data.over_delivery_tolerance) * 100, margin: Number(data.low_margin_threshold) * 100 }) }, [data])
+  useEffect(() => {
+    if (data) form.setFieldsValue({
+      company_name: data.company_name, tol: pct(data.over_delivery_tolerance), margin: pct(data.low_margin_threshold),
+      rtol: pct(data.receipt_over_tolerance), stol: pct(data.shipment_over_tolerance), sover: pct(data.settle_over_tolerance),
+      sunder: pct(data.settle_under_tolerance), ftax: pct(data.freight_tax_rate), cert_alert_days: data.cert_alert_days,
+      batch_expiry_alert_days: data.batch_expiry_alert_days, quote_valid_days: data.quote_valid_days, company: data.company ?? {},
+    })
+  }, [data])
   const save = async (v: any) => {
     try {
-      await http.put('/settings', { company_name: v.company_name, over_delivery_tolerance: (v.tol / 100).toFixed(4), low_margin_threshold: (v.margin / 100).toFixed(4) })
+      await http.put('/settings', {
+        company_name: v.company_name, over_delivery_tolerance: frac(v.tol), low_margin_threshold: frac(v.margin),
+        receipt_over_tolerance: frac(v.rtol), shipment_over_tolerance: frac(v.stol), settle_over_tolerance: frac(v.sover),
+        settle_under_tolerance: frac(v.sunder), freight_tax_rate: frac(v.ftax), cert_alert_days: v.cert_alert_days,
+        batch_expiry_alert_days: v.batch_expiry_alert_days, quote_valid_days: v.quote_valid_days, company: v.company,
+      })
       message.success('已保存')
     } catch (e) { notifyError(e) }
   }
+  const P = (name: string, label: string, extra?: string, max = 50) => (
+    <Col xs={24} md={12}><Form.Item name={name} label={label} extra={extra}><InputNumber min={0} max={max} step={0.5} suffix="%" style={{ width: 160 }} /></Form.Item></Col>)
   return (
     <>
       <PageHeader title="系统参数" />
-      <Card size="small" style={{ maxWidth: 560 }}>
-        <Form form={form} layout="vertical" onFinish={save}>
-          <Form.Item name="company_name" label="公司名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="tol" label="出入库允许超订单数量比例" extra="化工品按实际过磅数量结算，通常允许小幅超量（暂定 5%，待客户确认）"><InputNumber min={0} max={50} suffix="%" style={{ width: 160 }} /></Form.Item>
-          <Form.Item name="margin" label="低毛利预警阈值" extra="订单预计或实际毛利率低于该值时提示"><InputNumber min={0} max={99} suffix="%" style={{ width: 160 }} /></Form.Item>
-          <Button type="primary" htmlType="submit">保存</Button>
-        </Form>
-      </Card>
+      <Form form={form} layout="vertical" onFinish={save}>
+        <Row gutter={12}>
+          <Col xs={24} xl={12}>
+            <Card size="small" title="公司信息（打印抬头）">
+              <Form.Item name="company_name" label="公司名称" rules={[{ required: true }]}><Input /></Form.Item>
+              <Form.Item name={['company', 'address']} label="地址"><Input /></Form.Item>
+              <Row gutter={12}>
+                <Col span={12}><Form.Item name={['company', 'phone']} label="电话"><Input /></Form.Item></Col>
+                <Col span={12}><Form.Item name={['company', 'tax_no']} label="税号"><Input /></Form.Item></Col>
+              </Row>
+              <Form.Item name={['company', 'bank']} label="开户行及账号"><Input /></Form.Item>
+            </Card>
+          </Col>
+          <Col xs={24} xl={12}>
+            <Card size="small" title="数量容差（暂定，待客户确认）">
+              <Row gutter={12}>
+                {P('tol', '默认超量容差', '未单独设置时使用')}
+                {P('rtol', '入库超采购数量', '留空 = 默认')}
+                {P('stol', '出库超销售数量', '留空 = 默认')}
+                {P('sover', '结算数量高于实际', '留空 = 默认')}
+                {P('sunder', '结算数量低于实际', '100% = 不限制（如途耗、扣重）', 100)}
+              </Row>
+            </Card>
+            <Card size="small" title="利润与预警" style={{ marginTop: 12 }}>
+              <Row gutter={12}>
+                {P('margin', '低毛利预警阈值', '订单毛利率低于该值时提示', 99)}
+                {P('ftax', '运费增值税率', '用于把运费折算为不含税（默认 9%）', 99)}
+                <Col xs={24} md={8}><Form.Item name="cert_alert_days" label="证照到期提前提醒（天）"><InputNumber min={1} max={3650} style={{ width: 140 }} /></Form.Item></Col>
+                <Col xs={24} md={8}><Form.Item name="batch_expiry_alert_days" label="批次效期提前提醒（天）"><InputNumber min={1} max={3650} style={{ width: 140 }} /></Form.Item></Col>
+                <Col xs={24} md={8}><Form.Item name="quote_valid_days" label="报价默认有效期（天）"><InputNumber min={1} max={3650} style={{ width: 140 }} /></Form.Item></Col>
+              </Row>
+            </Card>
+          </Col>
+        </Row>
+        <Button type="primary" htmlType="submit" style={{ marginTop: 12 }}>保存</Button>
+      </Form>
     </>
   )
 }

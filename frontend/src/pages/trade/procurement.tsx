@@ -7,6 +7,8 @@ import { EntitySelect } from '../../components/EntitySelect'
 import { Money, Qty } from '../../components/common'
 import { cmp, div, fmtQty, mul, round, sub } from '../../utils/decimal'
 import { bizToday, toApiDate } from '../../utils/date'
+import { type ChargeRow, CustomerCharges, PayableCharges, chargesValid, customerPayload, payablePayload } from '../../components/charges'
+import { useCan } from '../../store/auth'
 
 const decOk = (v: string) => v === '' || /^\d+(\.\d{1,4})?$/.test(v)
 const trim0 = (v: string) => (v.includes('.') ? v.replace(/\.?0+$/, '') : v)
@@ -85,6 +87,9 @@ export function ProcurementModal({ so, open, onClose }: { so: any; open: boolean
 
 /** 直发确认: supplier delivered straight to the customer -> posts purchase receipt + sales shipment together. */
 export function DirectShipModal({ po, open, onClose }: { po: any; open: boolean; onClose: () => void }) {
+  const [pay, setPay] = useState<ChargeRow[]>([])
+  const [cust, setCust] = useState<ChargeRow[]>([])
+  const can = useCan()
   const qc = useQueryClient()
   const [form] = Form.useForm()
   const [rows, setRows] = useState<any[]>([])
@@ -92,7 +97,7 @@ export function DirectShipModal({ po, open, onClose }: { po: any; open: boolean;
   const key = useRef(newIdemKey())
   useEffect(() => {
     if (!open) return
-    key.current = newIdemKey(); form.resetFields(); form.setFieldsValue({ biz_date: bizToday() })
+    key.current = newIdemKey(); form.resetFields(); form.setFieldsValue({ biz_date: bizToday() }); setPay([]); setCust([])
     setRows(po.lines.map((l: any) => {
       const remain = sub(l.qty, l.received_qty)
       return { ...l, input: cmp(remain, 0) > 0 ? trim0(div(remain, l.unit_factor, 4)) : '', settle: '', ssettle: '', batch: '' }
@@ -103,6 +108,7 @@ export function DirectShipModal({ po, open, onClose }: { po: any; open: boolean;
     const v = await form.validateFields()
     const lines = rows.filter((r) => r.input && cmp(r.input, 0) > 0)
     if (!lines.length) return message.error('请填写直发数量')
+    if (!chargesValid(pay) || !chargesValid(cust)) return message.error('费用金额无效')
     if (lines.some((r) => !decOk(r.input) || !decOk(r.settle) || !decOk(r.ssettle))) return message.error('数量格式不正确')
     const base = (x: string, f: string) => (x ? mul(x, f, 4) : undefined)
     setBusy(true)
@@ -111,6 +117,7 @@ export function DirectShipModal({ po, open, onClose }: { po: any; open: boolean;
         ...v, biz_date: toApiDate(v.biz_date),
         lines: lines.map((r) => ({ order_line_id: r.id, qty: base(r.input, r.unit_factor), settle_qty: base(r.settle, r.unit_factor),
           sales_settle_qty: base(r.ssettle, r.unit_factor), batch_no: r.batch || undefined })),
+        charges: payablePayload(pay), customer_charges: customerPayload(cust),
       }, { headers: { 'Idempotency-Key': key.current } })
       message.success(`直发完成：入库 ${data.receipt.doc_no}，出库 ${data.shipment.doc_no}`)
       qc.invalidateQueries()
@@ -140,6 +147,8 @@ export function DirectShipModal({ po, open, onClose }: { po: any; open: boolean;
         { title: '客户结算', width: 120, render: (_, r) => <Input size="small" value={r.ssettle} placeholder={r.input || '同送达'} status={!decOk(r.ssettle) ? 'error' : undefined} onChange={(e) => upd(r.id, { ssettle: e.target.value.trim() })} /> },
         { title: '批号', width: 150, render: (_, r) => <Input size="small" value={r.batch} placeholder="默认按采购单生成" onChange={(e) => upd(r.id, { batch: e.target.value.trim() })} /> },
       ]} />
+      <PayableCharges value={pay} onChange={setPay} allocate title="运输费用" payeeLabel="收款方（默认本供应商）" hint="计入本次直发货物成本（即该销售订单的销售成本）" />
+      {can('sales:price') && <CustomerCharges value={cust} onChange={setCust} />}
     </Modal>
   )
 }

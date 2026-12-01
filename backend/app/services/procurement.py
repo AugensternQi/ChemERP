@@ -145,11 +145,13 @@ def direct_ship(ctx: Ctx, po_id: int, data: DirectShipIn, idem: str | None):
                                        batch_no=batch))
     rkey = idem[:74] if idem else None
     rc, created = purchase.receive(ctx, po.id, ReceiptIn(warehouse_id=wh.id, biz_date=d, remark="供应商直发客户",
-                                                         lines=rc_lines, charges=data.charges), rkey)
+                                                         lines=rc_lines, charges=data.charges), rkey,
+                                  allow_virtual=True)
     sh, _ = sales.ship(ctx, so.id, ShipmentIn(warehouse_id=wh.id, biz_date=d, remark=data.remark or "供应商直发",
                                              delivery_address=po.ship_to_address or so.delivery_address,
                                              carrier=data.carrier, vehicle_no=data.vehicle_no, driver=data.driver,
-                                             lines=ship_lines), (rkey + ":ship") if rkey else None)
+                                             lines=ship_lines, customer_charges=data.customer_charges),
+                       (rkey + ":ship") if rkey else None, allow_virtual=True)
     if created:
         sh.direct_receipt_id = rc.id
         audit(ctx, "post", "direct_shipment", sh.id, f"供应商直发：入库 {rc.doc_no} → 出库 {sh.doc_no}", sh.doc_no)

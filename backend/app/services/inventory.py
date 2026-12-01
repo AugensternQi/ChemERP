@@ -83,6 +83,31 @@ def post_out(ctx: Ctx, *, warehouse_id: int, product_id: int, batch_no: str, qty
     return mov
 
 
+def post_value(ctx: Ctx, *, warehouse_id: int, product_id: int, batch_no: str, amount: Decimal, source_type: str,
+               source_id: int, source_line_id: int, doc_no: str, biz_date: date,
+               partner_name: str | None = None) -> InventoryMovement:
+    """Value-only revaluation of a batch in stock (late landed cost). Requires the batch to have stock."""
+    amount = money(amount)
+    bal = _lock_balance(ctx, warehouse_id, product_id, batch_no)
+    if bal is None or bal.qty <= 0:
+        raise BizError("批次无库存，不能调整库存价值", 409)
+    if bal.amount + amount < 0:
+        raise BizError("调整后库存金额不能为负", 409)
+    bal.amount += amount
+    mov = InventoryMovement(
+        tenant_id=ctx.tenant_id, warehouse_id=warehouse_id, product_id=product_id, batch_no=batch_no,
+        move_type="cost_adjust", qty=ZERO, unit_cost=ZERO, amount=amount, balance_qty=bal.qty,
+        balance_amount=bal.amount, source_type=source_type, source_id=source_id, source_line_id=source_line_id,
+        doc_no=doc_no, biz_date=biz_date, partner_name=partner_name, created_by=ctx.user.id,
+    )
+    ctx.db.add(mov)
+    return mov
+
+
+def lock_balance(ctx: Ctx, warehouse_id: int, product_id: int, batch_no: str):
+    return _lock_balance(ctx, warehouse_id, product_id, batch_no)
+
+
 def fifo_allocate(ctx: Ctx, warehouse_id: int, product_id: int, qty: Decimal) -> list[tuple[str, Decimal]]:
     """Pick batches first-in-first-out for an outbound quantity. Locks candidate rows."""
     rows = ctx.db.execute(

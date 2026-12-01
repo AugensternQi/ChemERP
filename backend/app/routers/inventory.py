@@ -16,7 +16,9 @@ from app.services.common import find_by_idem
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
 MOVE_LABELS = {"purchase_in": "采购入库", "sales_out": "销售出库", "purchase_return_out": "采购退货",
-               "sales_return_in": "销售退货", "adjust_in": "调整入库", "adjust_out": "调整出库"}
+               "sales_return_in": "销售退货", "adjust_in": "调整入库", "adjust_out": "调整出库",
+               "cost_adjust": "费用补录（调价）", "transfer_in": "调拨入库", "transfer_out": "调拨出库",
+               "count_in": "盘盈", "count_out": "盘亏"}
 
 
 def _open_qty(ctx: Ctx, line_model, order_model, done_col, product_ids=None):
@@ -34,10 +36,11 @@ def _open_qty(ctx: Ctx, line_model, order_model, done_col, product_ids=None):
 def stock_summary(q: str | None = None, warehouse_id: int | None = None, only_in_stock: bool = False,
                   low_stock: bool = False, page: int = 1, page_size: int = 20,
                   ctx: Ctx = Depends(require("inventory:read"))):
-    """Per-product stock: on hand, reserved (approved unshipped SO), available, in transit (approved unreceived PO)."""
+    """Per-product physical stock (virtual direct-ship warehouse excluded): on hand, reserved, available, in transit."""
     bal = (select(InventoryBalance.product_id.label("pid"), func.sum(InventoryBalance.qty).label("qty"),
                   func.sum(InventoryBalance.amount).label("amount"))
-           .where(InventoryBalance.tenant_id == ctx.tenant_id))
+           .join(Warehouse, Warehouse.id == InventoryBalance.warehouse_id)
+           .where(InventoryBalance.tenant_id == ctx.tenant_id, Warehouse.is_virtual.is_(False)))
     if warehouse_id:
         bal = bal.where(InventoryBalance.warehouse_id == warehouse_id)
     bal = bal.group_by(InventoryBalance.product_id).subquery()
@@ -80,7 +83,7 @@ def balances(product_id: int | None = None, warehouse_id: int | None = None, q: 
     stmt = (select(InventoryBalance, Product, Warehouse.name)
             .join(Product, Product.id == InventoryBalance.product_id)
             .join(Warehouse, Warehouse.id == InventoryBalance.warehouse_id)
-            .where(InventoryBalance.tenant_id == ctx.tenant_id))
+            .where(InventoryBalance.tenant_id == ctx.tenant_id, Warehouse.is_virtual.is_(False)))
     if not include_zero:
         stmt = stmt.where(InventoryBalance.qty > 0)
     if product_id:

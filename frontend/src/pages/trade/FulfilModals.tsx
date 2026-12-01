@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { http, newIdemKey, notifyError } from '../../api/client'
 import { EntitySelect } from '../../components/EntitySelect'
 import { Qty, packageHint } from '../../components/common'
+import { type ChargeRow, CustomerCharges, chargesValid, customerPayload } from '../../components/charges'
+import { useCan } from '../../store/auth'
 import { cmp, div, fmtQty, mul, sub } from '../../utils/decimal'
 import { bizToday, dayjs, toApiDate } from '../../utils/date'
 import type { Kind } from './OrderForm'
@@ -30,6 +32,8 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
   const [form] = Form.useForm()
   const [rows, setRows] = useState<any[]>([])
   const [charges, setCharges] = useState<any[]>([])
+  const [custCharges, setCustCharges] = useState<ChargeRow[]>([])
+  const can = useCan()
   const [saving, setSaving] = useState(false)
   const key = useRef(newIdemKey())
   const wh = Form.useWatch('warehouse_id', form)
@@ -41,6 +45,7 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
     key.current = newIdemKey()
     form.resetFields()
     setCharges([])
+    setCustCharges([])
     form.setFieldsValue({ biz_date: bizToday(), delivery_address: order.delivery_address })
     setRows(order.lines.map((l: any) => {
       const remain = sub(l.qty, l[doneField])
@@ -63,12 +68,14 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
     const chg = charges.filter((c) => c.amount)
     if (chg.some((c) => !/^\d+(\.\d{1,2})?$/.test(c.amount) || Number(c.amount) <= 0)) return message.error('费用金额无效')
     if (kind === 'sales' && chg.some((c) => !c.supplier_id)) return message.error('出库运费请选择承运商')
+    if (!chargesValid(custCharges)) return message.error('向客户收取的金额无效')
     setSaving(true)
     try {
       // inputs are in the order line's unit; the API takes base-unit quantities
       const body = { ...v, biz_date: toApiDate(v.biz_date), lines: lines.map((r) => ({
         order_line_id: r.id, qty: mul(r.input, r.unit_factor, 4), settle_qty: r.settle ? mul(r.settle, r.unit_factor, 4) : undefined, batch_no: r.batch_no })),
-        charges: chg.map((c) => ({ charge_type: c.charge_type, amount: c.amount, supplier_id: c.supplier_id, allocate_by: c.allocate_by })) }
+        charges: chg.map((c) => ({ charge_type: c.charge_type, amount: c.amount, supplier_id: c.supplier_id, allocate_by: c.allocate_by })),
+        ...(kind === 'sales' ? { customer_charges: customerPayload(custCharges) } : {}) }
       const url = kind === 'sales' ? `/sales-orders/${order.id}/shipments` : `/purchase-orders/${order.id}/receipts`
       const { data } = await http.post(url, body, { headers: { 'Idempotency-Key': key.current } })
       message.success(`${kind === 'sales' ? '出库' : '入库'}成功：${data.doc_no}`)
@@ -132,6 +139,7 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
           ]} />
         )}
       </div>
+      {kind === 'sales' && can('sales:price') && <CustomerCharges value={custCharges} onChange={setCustCharges} />}
     </Modal>
   )
 }

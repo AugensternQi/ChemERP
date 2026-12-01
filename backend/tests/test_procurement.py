@@ -24,7 +24,8 @@ def test_suggestions_and_linked_purchase_order(T):
     assert po["lines"][0]["sales_order_line_id"] == so["lines"][0]["id"]
     sug = {l["product_id"]: l for l in T["purchaser"].ok("get", f"/api/sales-orders/{so['id']}/procurement")["lines"]}
     assert D(sug[a["id"]]["linked_po_qty"]) == 700 and D(sug[a["id"]]["suggested_qty"]) == 0
-    d = T["purchaser"].ok("get", f"/api/sales-orders/{so['id']}")
+    assert T["purchaser"].get(f"/api/sales-orders/{so['id']}").status_code == 403  # no access to selling prices
+    d = T["manager"].ok("get", f"/api/sales-orders/{so['id']}")
     assert [p["doc_no"] for p in d["linked_purchase_orders"]] == [po["doc_no"]]
     # rules
     other = mk_so(T, cust["id"], [{"product_id": a["id"], "qty": "1", "unit_price": "1"}])
@@ -67,7 +68,7 @@ def test_direct_shipment_posts_receipt_and_shipment_atomically(T):
     assert {m["move_type"] for m in mov} == {"purchase_in", "sales_out"} and {m["warehouse_name"] for m in mov} == {"直发在途（虚拟仓）"}
     d = T["manager"].ok("get", f"/api/sales-orders/{so['id']}")
     assert d["status"] == "completed" and D(d["profit"]["cost"]) == D("1050.00")  # goods + inbound freight
-    assert D(d["profit"]["gross_profit"]) == D("435.00")
+    assert D(d["profit"]["spread"]) == D("435.00")
     assert T["admin"].ok("get", f"/api/purchase-orders/{po['id']}")["status"] == "completed"
     check_invariants(T["tenant_id"])
 

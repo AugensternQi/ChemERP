@@ -151,5 +151,30 @@ def check_invariants(tenant_id: int):
                 GROUP BY 1) s ON s.order_line_id=l.id WHERE l.tenant_id=:t AND l.{col} <> COALESCE(s.q,0)"""),
                 {"t": tenant_id}).all()
             assert not bad, f"{t} settled_qty mismatch {bad}"
+        # 7. charges: document totals equal their charges; each charge has an open item of the same amount
+        q = lambda sql: db.execute(text(sql), {"t": tenant_id}).all()  # noqa: E731
+        assert not q("""SELECT s.id FROM sales_shipments s LEFT JOIN (SELECT doc_id,
+              SUM(amount) FILTER (WHERE supplier_id IS NOT NULL) p, SUM(amount) FILTER (WHERE customer_id IS NOT NULL) c
+              FROM doc_charges WHERE doc_type='sales_shipment' GROUP BY 1) x ON x.doc_id=s.id
+            WHERE s.tenant_id=:t AND (s.charge_amount <> COALESCE(x.p,0) OR s.customer_charge_amount <> COALESCE(x.c,0))""")
+        assert not q("""SELECT a.id FROM cost_adjustments a LEFT JOIN (SELECT doc_id,
+              SUM(amount) FILTER (WHERE supplier_id IS NOT NULL) p, SUM(amount) FILTER (WHERE customer_id IS NOT NULL) c
+              FROM doc_charges WHERE doc_type='cost_adjustment' GROUP BY 1) x ON x.doc_id=a.id
+            WHERE a.tenant_id=:t AND (a.total_amount <> COALESCE(x.p,0) OR a.customer_amount <> COALESCE(x.c,0))""")
+        assert not q("""SELECT c.id FROM doc_charges c LEFT JOIN open_items i ON i.id=c.item_id
+            WHERE c.tenant_id=:t AND (i.id IS NULL OR i.amount <> c.amount
+              OR (c.customer_id IS NOT NULL AND (i.kind <> 'AR' OR i.customer_id <> c.customer_id))
+              OR (c.supplier_id IS NOT NULL AND (i.kind <> 'AP' OR i.supplier_id <> c.supplier_id)))""")
+        # 8. receipt cost adjustments: lines split exactly; stock part equals the value-only movements
+        assert not q("""SELECT a.id FROM cost_adjustments a LEFT JOIN (SELECT adjustment_id, SUM(amount) s,
+              SUM(inventory_amount) i, SUM(cogs_amount) c FROM cost_adjustment_lines GROUP BY 1) l ON l.adjustment_id=a.id
+            WHERE a.tenant_id=:t AND a.doc_type='purchase_receipt' AND (a.total_amount <> COALESCE(l.s,0)
+              OR a.inventory_amount <> COALESCE(l.i,0) OR a.cogs_amount <> COALESCE(l.c,0))""")
+        assert not q("""SELECT l.id FROM cost_adjustment_lines l LEFT JOIN inventory_movements m
+              ON m.source_type='cost_adjustment' AND m.source_line_id=l.id
+            WHERE l.tenant_id=:t AND l.inventory_amount <> COALESCE(m.amount,0)""")
+        # 9. nothing remains in a virtual (direct-ship) warehouse
+        assert not q("""SELECT b.id FROM inventory_balances b JOIN warehouses w ON w.id=b.warehouse_id
+            WHERE b.tenant_id=:t AND w.is_virtual AND (b.qty <> 0 OR b.amount <> 0)""")
     finally:
         db.close()

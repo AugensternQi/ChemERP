@@ -50,6 +50,13 @@ class ChargeIn(BaseModel):
     remark: str | None = Field(default=None, max_length=300)
 
 
+class CustomerChargeIn(BaseModel):
+    """Freight etc. billed to the customer on a shipment (AR item, freight income)."""
+    charge_type: str = Field(default="freight", pattern="^(freight|handling|other)$")
+    amount: Decimal = Field(gt=0, max_digits=18, decimal_places=2)
+    remark: str | None = Field(default=None, max_length=300)
+
+
 class ReceiptIn(BaseModel):
     warehouse_id: int
     biz_date: date | None = None
@@ -59,6 +66,7 @@ class ReceiptIn(BaseModel):
 
 
 class ShipmentIn(ReceiptIn):
+    customer_charges: list[CustomerChargeIn] = Field(default_factory=list, max_length=20)
     delivery_address: str | None = None
     carrier: str | None = None
     vehicle_no: str | None = None
@@ -146,3 +154,14 @@ class DirectShipIn(BaseModel):
     driver: str | None = None
     lines: list[DirectShipLineIn] = Field(min_length=1)
     charges: list[ChargeIn] = Field(default_factory=list, max_length=20)
+    customer_charges: list[CustomerChargeIn] = Field(default_factory=list, max_length=20)
+
+
+class CostAdjustIn(BaseModel):
+    """费用补录 on a posted purchase receipt or sales shipment."""
+    doc_type: str = Field(pattern="^(purchase_receipt|sales_shipment)$")
+    doc_id: int
+    biz_date: date | None = None
+    remark: str | None = Field(default=None, max_length=500)
+    charges: list[ChargeIn] = Field(default_factory=list, max_length=20)
+    customer_charges: list[CustomerChargeIn] = Field(default_factory=list, max_length=20)

@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { http } from '../api/client'
 import { Pct } from '../components/common'
 import { useCan } from '../store/auth'
-import { div, fmt } from '../utils/decimal'
+import { fmt } from '../utils/decimal'
 import { fmtDateTime } from '../utils/date'
 
 function Kpi({ title, value, sub, onClick, tone }: { title: string; value: React.ReactNode; sub?: React.ReactNode; onClick?: () => void; tone?: string }) {
@@ -35,7 +35,7 @@ export default function Dashboard() {
     yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef1f4' } }, axisLabel: { formatter: (v: number) => (v >= 10000 ? `${v / 10000}万` : v) } },
     series: [
       { name: '销售额', type: 'bar', data: data.trend.map((t: any) => Number(t.revenue)), itemStyle: { color: '#0b6e75', borderRadius: [3, 3, 0, 0] }, barMaxWidth: 14 },
-      ...(can('cost:view') ? [{ name: '毛利', type: 'line', smooth: true, symbol: 'none', data: data.trend.map((t: any) => Number(t.profit)), itemStyle: { color: '#f59e0b' }, lineStyle: { width: 2 } }] : []),
+      ...(data.trend[0]?.profit !== undefined ? [{ name: '确认毛利（不含税）', type: 'line', smooth: true, symbol: 'none', data: data.trend.map((t: any) => Number(t.profit)), itemStyle: { color: '#f59e0b' }, lineStyle: { width: 2 } }] : []),
     ],
   }
 
@@ -50,9 +50,9 @@ export default function Dashboard() {
         </Space>
       </div>
       <Row gutter={[12, 12]}>
-        <Col xs={12} lg={6}><Kpi title="近30天销售额" value={yuan(k.sales_30d)} sub={<>本月 ¥{fmt(k.sales_month)} · 按出库确认，含税</>} /></Col>
-        {k.gross_profit_30d !== undefined && <Col xs={12} lg={6}><Kpi title="近30天毛利" value={yuan(k.gross_profit_30d)}
-          sub={<>毛利率 <Pct v={Number(k.sales_30d) ? div(k.gross_profit_30d, k.sales_30d, 4) : null} /> · 本月 ¥{fmt(k.gross_profit_month)}</>} /></Col>}
+        {k.sales_30d !== undefined && <Col xs={12} lg={6}><Kpi title="近30天销售额" value={yuan(k.sales_30d)} sub={<>本月 ¥{fmt(k.sales_month)} · 按出库确认，含税</>} /></Col>}
+        {k.gross_profit_30d !== undefined && <Col xs={12} lg={6}><Kpi title="近30天确认毛利（不含税）" value={yuan(k.gross_profit_30d)} onClick={() => nav('/reports/profit')}
+          sub={<>毛利率 <Pct v={k.gross_margin_30d} /> · 含税价差 ¥{fmt(k.spread_30d)} · 运费后 ¥{fmt(k.contribution_30d)}</>} /></Col>}
         {k.receivable !== undefined && <Col xs={12} lg={6}><Kpi title="应收账款" value={yuan(k.receivable)} tone={Number(k.overdue_receivable) > 0 ? 'warn' : ''}
           sub={<>逾期 <span className="neg num">¥{fmt(k.overdue_receivable)}</span>（{k.overdue_count} 笔）· 未开票 ¥{fmt(k.uninvoiced_sales)}</>} onClick={() => nav('/finance/receivables')} /></Col>}
         {k.payable !== undefined && <Col xs={12} lg={6}><Kpi title="应付账款" value={yuan(k.payable)} onClick={() => nav('/finance/payables')} /></Col>}
@@ -62,7 +62,7 @@ export default function Dashboard() {
       </Row>
       <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
         <Col xs={24} xl={16}>
-          <Card size="small" title="近30天销售趋势">
+          <Card size="small" title="近30天销售趋势" extra={can('profit:view') && <a onClick={() => nav('/reports/sales')}>经营分析 <ArrowRightOutlined /></a>}>
             <ReactECharts option={trendOption} style={{ height: 280 }} notMerge />
           </Card>
         </Col>

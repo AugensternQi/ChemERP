@@ -90,8 +90,8 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   the goods supplier; shipments must name a carrier supplier).
 - **Provisional — Landed cost:** receipt charges are allocated to lines by amount (default) or quantity and added to
   inventory value. Shipment freight paid by us is a cost of sale on the order (reduces gross profit), not inventory.
-- Not yet: charges entered after posting (late freight invoices), freight billed to customers, purchase-return freight refunds
-  (returned goods leave at current batch cost incl. allocated freight).
+- Purchase-return freight is not refunded: returned goods leave at current batch cost incl. allocated freight.
+  Late charges and customer-billed freight: see D-17.
 
 ## Sales-linked purchasing & direct shipment (D-16)
 - **Decided — Linking:** purchase order lines may reference sales order lines; POs reference their sales order. Suggestion =
@@ -100,8 +100,34 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
   shipment in one transaction through a system virtual warehouse (`DIRECT`, hidden from pickers), with the same batch, so
   cost, payables, receivables and the movement ledger stay complete and stock nets to zero. Supplier and customer settlement
   quantities are separate. Direct PO quantity is capped by the open sales quantity (+ tolerance).
-- **Provisional:** direct-ship confirmation requires `purchase:receive` + `sales:ship` (仓管/总经理/管理员); purchasers
-  can read all sales orders to buy against them; linked (non-direct) purchases do not hard-reserve the received stock.
+- **Provisional:** direct-ship confirmation requires `purchase:receive` + `sales:ship` (仓管/总经理/管理员).
+  Purchasers no longer read sales orders (D-19); they work from `/api/procurement/demand`.
+- **Decided — Virtual warehouse isolation:** the `DIRECT` warehouse is rejected by normal receipts, shipments and
+  adjustments, excluded from stock summary / batch balances / dashboard inventory value, and an invariant checks it always
+  nets to zero qty and value. Concurrent direct ships serialize on the purchase-order then sales-order row lock.
+
+## Late costs & customer freight (D-17)
+- **Decided — 费用补录 (cost adjustment, prefix FY)** is a separate posted, immutable document against a posted receipt or
+  shipment; the original document is never modified. Each payable charge creates an AP open item (default payee = goods
+  supplier for receipts; carrier required for shipments).
+- **Provisional — Receipt allocation:** charges are allocated to receipt lines (amount/qty). Per line, the share for goods
+  still in stock (min(batch balance, received − returned) ÷ received) revalues the batch through a value-only inventory
+  movement (`cost_adjust`, qty 0); the remainder is recognised immediately as cost of goods sold on the adjustment date.
+  It is attributed to a sales order only when traceable (direct shipments); otherwise it is a period cost in reports.
+  Batch stock is not tracked per receipt, so for batches fed by several receipts the in-stock share is approximate.
+- **Decided — Freight billed to customers** (on shipment, direct ship or later adjustment) creates separate AR open items
+  (`customer_charge`, invoiceable) and counts as freight income, not goods revenue. Requires `sales:price`.
+- **Provisional — Tolerances** are tenant settings: receipt over-qty, shipment over-qty, settlement above physical,
+  settlement below physical (100% = no limit). Unset values fall back to the legacy single tolerance (5%).
+
+## Profit measures (D-18)
+- **Decided:** documents and stock are tax-inclusive. Reports separate:
+  含税价差 spread = revenue − cost of goods (incl. late landed cost), tax-inclusive;
+  确认毛利 gross profit = the same ex-VAT (÷ (1 + product VAT rate));
+  运费后贡献 contribution = gross profit + freight income − freight cost, freight ex-VAT at `freight_tax_rate` (default 9%);
+  回款 cash collection = receipts allocated to the order's AR items (not profit).
+- **Provisional:** input VAT on purchases is assumed deductible at the product's rate; late landed cost is stated ex-VAT at
+  the freight rate. This is management reporting, not tax accounting.
 
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.
@@ -112,8 +138,15 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
 
 ## Permissions (D-09 Provisional)
 Roles: admin, manager(总经理), sales, purchaser, warehouse, finance — mapping in `app/permissions.py`.
-Sales users see only orders where they are salesperson or creator (`sales:read_all` lifts this). Cost/profit fields are removed
+Sales users see only orders where they are salesperson or creator (`sales:read_all` lifts this). Cost fields are removed
 from API responses without `cost:view`. Role matrix needs customer review.
+
+## Sensitive commercial data (D-19, Provisional)
+- `sales:price` (sales, finance, manager, admin): customer selling prices/amounts on sales documents, sales price history,
+  sales KPIs. Warehouse staff can ship orders but see quantities only.
+- `profit:view` (finance, manager, admin): profit figures on orders, dashboard and BI reports.
+- Purchasers: no sales-order access; `/api/procurement/demand` gives open sales quantities, customer and dates only.
+  They keep `cost:view` (purchase/inventory cost) and `charge:write` (late freight on receipts).
 
 ## Compliance
 - Hazardous flag and supplier licence/expiry are recorded and alerted on. **No regulatory compliance is claimed.** Hazardous

@@ -41,7 +41,7 @@ def test_full_purchase_to_cash_workflow(T):
     so = T["manager"].ok("get", f"/api/sales-orders/{so['id']}")
     p = so["profit"]
     assert D(p["revenue"]) == D("2200.00") and D(p["cost"]) == D("1680.00")
-    assert D(p["gross_profit"]) == D("520.00") and D(p["margin"]) == D("0.2364")
+    assert D(p["spread"]) == D("520.00") and D(p["gross_profit"]) == D("460.18")
     assert D(p["received_amount"]) == D("2000.00") and D(p["outstanding_amount"]) == D("200.00")
     assert so["status"] == "completed"
 
@@ -136,7 +136,7 @@ def test_purchase_and_sales_returns(T):
     assert balance(T, "AR", cust["id"]) == D("1340.00")
     so = T["manager"].ok("get", f"/api/sales-orders/{so['id']}")
     p = so["profit"]
-    assert D(p["revenue"]) == D("2340.00") and D(p["cost"]) == D("1800.00") and D(p["gross_profit"]) == D("540.00")
+    assert D(p["revenue"]) == D("2340.00") and D(p["cost"]) == D("1800.00") and D(p["spread"]) == D("540.00") and D(p["gross_profit"]) == D("477.88")
     assert D(p["outstanding_amount"]) == D("1340.00")
     assert D(so["lines"][0]["returned_qty"]) == 20
     # return the rest -> exact remainder, inventory value restored precisely

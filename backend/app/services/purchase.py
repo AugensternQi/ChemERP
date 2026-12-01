@@ -11,7 +11,7 @@ from app.services import finance, inventory
 from app.services.charges import allocate_to_lines, post_charges
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
 from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
-                                       over_delivery_tolerance, settle_qty_for, value_of)
+                                       settle_qty_for, tolerance, value_of)
 
 
 def _fill_lines(ctx: Ctx, po: PurchaseOrder, data: PurchaseOrderIn):
@@ -70,15 +70,18 @@ def transition(ctx: Ctx, po_id: int, action: str) -> PurchaseOrder:
     return po
 
 
-def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None) -> tuple[PurchaseReceipt, bool]:
+def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None,
+            allow_virtual: bool = False) -> tuple[PurchaseReceipt, bool]:
     if (existing := find_by_idem(ctx, PurchaseReceipt, idem)):
         return existing, False
     po = get_owned(ctx, PurchaseOrder, po_id, "采购订单", lock=True)
     if po.status not in ("approved", "partial"):
         raise BizError("订单未审核或已完成/关闭，不能入库", 409)
     wh = get_owned(ctx, Warehouse, data.warehouse_id, "仓库")
+    if wh.is_virtual and not allow_virtual:
+        raise BizError("虚拟仓（直发在途）不能直接入库，请使用直发确认", 409)
     sup = ctx.db.get(Supplier, po.supplier_id)
-    tol = over_delivery_tolerance(ctx)
+    tol = tolerance(ctx, "receipt")
     lines_by_id = {l.id: l for l in po.lines}
     d = data.biz_date or biz_today()
     rc = PurchaseReceipt(tenant_id=ctx.tenant_id, doc_no=next_doc_no(ctx, "RK", d), order_id=po.id,
@@ -93,7 +96,7 @@ def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None) -> tuple[Pu
         if ol is None:
             raise BizError("入库明细不属于该订单")
         qty = q4(li.qty)
-        check_tolerance(ol.qty, ol.received_qty, qty, tol, "入库", f"第{ol.line_no}行")
+        check_tolerance(ol.qty, ol.received_qty, qty, tol.over, "入库", f"第{ol.line_no}行")
         settle = settle_qty_for(li, qty, tol, f"第{ol.line_no}行")
         amt = value_of(ol, settle)  # inventory is valued at what we pay for (settled quantity)
         rl = PurchaseReceiptLine(tenant_id=ctx.tenant_id, receipt_id=rc.id, order_line_id=ol.id,

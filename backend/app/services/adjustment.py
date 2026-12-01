@@ -13,6 +13,8 @@ def create_adjustment(ctx: Ctx, data: AdjustmentIn, idem: str | None):
     if (existing := find_by_idem(ctx, InventoryAdjustment, idem)):
         return existing, False
     wh = get_owned(ctx, Warehouse, data.warehouse_id, "仓库")
+    if wh.is_virtual:
+        raise BizError("虚拟仓（直发在途）不能做库存调整", 409)
     products = check_products(ctx, [l.product_id for l in data.lines])
     d = data.biz_date or biz_today()
     adj = InventoryAdjustment(tenant_id=ctx.tenant_id, doc_no=next_doc_no(ctx, "TZ", d), biz_date=d,

@@ -10,6 +10,7 @@ import { cmp, div, fmt, fmtQty } from '../../utils/decimal'
 import { fmtDate, fmtDateTime } from '../../utils/date'
 import { FulfilModal, ReturnModal } from './FulfilModals'
 import { DirectShipModal, LinkedPOs, ProcurementModal } from './procurement'
+import { CostAdjustModal } from './CostAdjustModal'
 import { KIND, type Kind } from './OrderForm'
 
 export default function OrderDetail({ kind }: { kind: Kind }) {
@@ -22,6 +23,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
   const [procure, setProcure] = useState(false)
   const [directOpen, setDirectOpen] = useState(false)
   const [retDoc, setRetDoc] = useState<any>(null)
+  const [adjDoc, setAdjDoc] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   const { data: o, isLoading } = useQuery({ queryKey: [K.api, id], queryFn: async () => (await http.get(`${K.api}/${id}`)).data })
   if (isLoading || !o) return <Skeleton active />
@@ -84,18 +86,22 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
           <Col xs={24} xl={8}>
             <Card size="small" title="订单利润" className="profit-card">
               <Row gutter={8}>
-                <Col span={12}><Statistic title="预计毛利" value={fmt(p.expected_profit)} prefix="¥" styles={{ content: { fontSize: 18 } }} /><div className="muted small">预计毛利率 <Pct v={p.expected_margin} /></div></Col>
-                <Col span={12}><Statistic title="实际毛利（已出库）" value={fmt(p.gross_profit)} prefix="¥" styles={{ content: { fontSize: 18, color: cmp(p.gross_profit, 0) < 0 ? '#dc2626' : '#0b6e75' } }} /><div className="muted small">实际毛利率 <Pct v={p.margin} /></div></Col>
+                <Col span={8}><Statistic title="含税价差" value={fmt(p.spread)} prefix="¥" styles={{ content: { fontSize: 17 } }} /><div className="muted small">预计 ¥{fmt(p.expected_profit)}</div></Col>
+                <Col span={8}><Statistic title="确认毛利（不含税）" value={fmt(p.gross_profit)} prefix="¥" styles={{ content: { fontSize: 17, color: cmp(p.gross_profit, 0) < 0 ? '#dc2626' : '#0b6e75' } }} /><div className="muted small">毛利率 <Pct v={p.margin} /></div></Col>
+                <Col span={8}><Statistic title="运费后贡献" value={fmt(p.contribution)} prefix="¥" styles={{ content: { fontSize: 17, color: cmp(p.contribution, 0) < 0 ? '#dc2626' : undefined } }} /><div className="muted small">贡献率 <Pct v={p.contribution_margin} /></div></Col>
               </Row>
               <Descriptions size="small" column={2} style={{ marginTop: 8 }}>
-                <Descriptions.Item label="出库收入"><Money v={p.revenue} /></Descriptions.Item>
-                <Descriptions.Item label="出库成本"><Money v={p.cost} /></Descriptions.Item>
-                {p.freight !== undefined && cmp(p.freight, 0) !== 0 && <Descriptions.Item label="出库运费"><Money v={p.freight} /></Descriptions.Item>}
-                <Descriptions.Item label="已收款"><Money v={p.received_amount} /></Descriptions.Item>
+                <Descriptions.Item label="货款收入（含税）"><Money v={p.revenue} /></Descriptions.Item>
+                <Descriptions.Item label="销售成本"><Money v={p.cost} /></Descriptions.Item>
+                {cmp(p.late_cost ?? '0', 0) !== 0 && <Descriptions.Item label="补录成本"><Money v={p.late_cost} /></Descriptions.Item>}
+                <Descriptions.Item label="运费收入"><Money v={p.freight_income} /></Descriptions.Item>
+                <Descriptions.Item label="运费支出"><Money v={p.freight} /></Descriptions.Item>
+                <Descriptions.Item label="已回款"><Money v={p.received_amount} /> <span className="muted small"><Pct v={p.collection_rate} /></span></Descriptions.Item>
                 <Descriptions.Item label="未收款"><Money v={p.outstanding_amount} color /></Descriptions.Item>
                 <Descriptions.Item label="已开票"><Money v={p.invoiced_amount} /></Descriptions.Item>
                 <Descriptions.Item label="未开票"><Money v={p.uninvoiced_amount} color /></Descriptions.Item>
               </Descriptions>
+              <div className="muted small">含税价差 = 含税收入 − 含税成本；确认毛利按商品税率折算为不含税；贡献利润再加减运费（按运费税率折算）。回款不计入利润。</div>
             </Card>
           </Col>
         )}
@@ -108,7 +114,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
             { title: '商品', render: (_, l) => <div><b>{l.product_name}</b><div className="muted small">{l.product_code} {l.spec} {l.grade}</div></div> },
             { title: '数量', align: 'right', render: (_, l) => <div><Qty v={l.unit_qty} unit={l.unit} />
               <div className="muted small">{l.unit !== l.base_unit ? `= ${fmtQty(l.qty)} ${l.base_unit}` : packageHint(l.qty, l.package_size, l.package_unit)}</div></div> },
-            { title: '含税单价', align: 'right', render: (_, l) => <span className="num">¥{fmt(l.entry_price, 4).replace(/0{1,2}$/, '')}<span className="unit">/{l.unit}</span></span> },
+            { title: '含税单价', align: 'right', render: (_, l) => l.entry_price === undefined ? <span className="muted">-</span> : <span className="num">¥{fmt(l.entry_price, 4).replace(/0{1,2}$/, '')}<span className="unit">/{l.unit}</span></span> },
             { title: '金额', dataIndex: 'amount', align: 'right', render: (v) => <Money v={v} /> },
             ...(isSales && o.lines[0]?.ref_unit_cost !== undefined ? [{ title: '参考成本', dataIndex: 'ref_unit_cost', align: 'right' as const, render: (v: string) => <span className="num muted">¥{fmt(v, 4)}</span> }] : []),
             { title: isSales ? '已出库' : '已入库', align: 'right', render: (_, l) => <Qty v={l[done]} unit={l.base_unit} /> },
@@ -144,11 +150,20 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
                 { title: '日期', dataIndex: 'biz_date' },
                 { title: '仓库', dataIndex: 'warehouse_name' },
                 { title: '金额', dataIndex: 'total_amount', render: (v) => <Money v={v} /> },
-                { title: '费用', key: 'charges', render: (_: any, d: any) => (d.charges ?? []).map((c: any) => (
-                  <Tag key={c.id} title={`${c.supplier_name}${c.allocate_by !== 'none' ? (c.allocate_by === 'qty' ? ' · 按数量分摊' : ' · 按金额分摊') : ''}`}>{c.type_label} ¥{fmt(c.amount)}</Tag>)) },
+                { title: '费用', key: 'charges', render: (_: any, d: any) => <>
+                  {(d.charges ?? []).map((c: any) => (
+                    <Tag key={c.id} color={c.bill_to === 'customer' ? 'green' : undefined} title={c.bill_to === 'customer' ? '向客户收取' : `${c.supplier_name}${c.allocate_by !== 'none' ? (c.allocate_by === 'qty' ? ' · 按数量分摊' : ' · 按金额分摊') : ''}`}>
+                      {c.bill_to === 'customer' ? '收客户' : ''}{c.type_label} ¥{fmt(c.amount)}</Tag>))}
+                  {(d.adjustments ?? []).map((a: any) => (
+                    <Tag key={`a${a.id}`} color="orange" title={a.charges.map((c: any) => `${c.bill_to === 'customer' ? '收客户' : c.supplier_name} ${c.type_label} ¥${fmt(c.amount)}`).join('；') + (a.cogs_amount && cmp(a.cogs_amount, 0) ? `（计入库存 ¥${fmt(a.inventory_amount)}，计入成本 ¥${fmt(a.cogs_amount)}）` : '')}>
+                      补录 {a.doc_no}{a.total_amount !== undefined && cmp(a.total_amount, 0) ? ` ¥${fmt(a.total_amount)}` : ''}{a.customer_amount && cmp(a.customer_amount, 0) ? ` 收客户 ¥${fmt(a.customer_amount)}` : ''}</Tag>))}
+                </> },
                 ...(isSales && docs[0]?.cost_amount !== undefined ? [{ title: '成本', dataIndex: 'cost_amount', render: (v: string) => <Money v={v} /> }] : []),
                 ...(isSales ? [{ title: '物流', render: (_: any, d: any) => [d.carrier, d.vehicle_no, d.driver].filter(Boolean).join(' / ') || '-' }] : []),
-                { title: '', render: (_, d) => can(returnPerm) && <a onClick={() => setRetDoc(d)}>退货</a> },
+                { title: '', render: (_, d) => <Space size={10}>
+                  {can(returnPerm) && !d.direct_receipt_id && <a onClick={() => setRetDoc(d)}>退货</a>}
+                  {can('charge:write') && <a onClick={() => setAdjDoc(d)}>补录费用</a>}
+                </Space> },
               ]} />) },
           { key: 'returns', label: `退货单（${o.returns.length}）`, children: o.returns.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无退货" /> : (
             <Table<any> size="small" rowKey="id" dataSource={o.returns} pagination={false} columns={[
@@ -164,6 +179,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
       {isSales && procure && <ProcurementModal so={o} open={procure} onClose={() => setProcure(false)} />}
       {!isSales && o.direct_ship && <DirectShipModal po={o} open={directOpen} onClose={() => setDirectOpen(false)} />}
       <ReturnModal kind={kind} doc={retDoc} open={!!retDoc} onClose={() => setRetDoc(null)} />
+      <CostAdjustModal docType={isSales ? 'sales_shipment' : 'purchase_receipt'} doc={adjDoc} open={!!adjDoc} onClose={() => setAdjDoc(null)} />
     </div>
   )
 }

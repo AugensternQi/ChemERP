@@ -9,10 +9,10 @@ from app.models import (Allocation, Customer, OpenItem, Product, SalesOrder, Sal
 from app.numbers import ZERO, D, biz_today, line_amount, money, price, qty as q4
 from app.schemas.trade import ReturnIn, SalesOrderIn, ShipmentIn
 from app.services import finance, inventory
-from app.services.charges import post_charges
+from app.services.charges import post_charges, post_customer_charges
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
 from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
-                                       over_delivery_tolerance, settle_qty_for, split_amounts, value_of)
+                                       settle_qty_for, split_amounts, tolerance, value_of)
 
 
 def visible_filter(ctx: Ctx, stmt):
@@ -123,15 +123,18 @@ def transition(ctx: Ctx, so_id: int, action: str) -> SalesOrder:
     return so
 
 
-def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None) -> tuple[SalesShipment, bool]:
+def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None,
+         allow_virtual: bool = False) -> tuple[SalesShipment, bool]:
     if (existing := find_by_idem(ctx, SalesShipment, idem)):
         return existing, False
     so = get_visible_order(ctx, so_id, lock=True)
     if so.status not in ("approved", "partial"):
         raise BizError("订单未审核或已完成/关闭，不能出库", 409)
     wh = get_owned(ctx, Warehouse, data.warehouse_id, "仓库")
+    if wh.is_virtual and not allow_virtual:
+        raise BizError("虚拟仓（直发在途）不能直接出库，请在直发采购订单上做直发确认", 409)
     cust = ctx.db.get(Customer, so.customer_id)
-    tol = over_delivery_tolerance(ctx)
+    tol = tolerance(ctx, "shipment")
     olines = {l.id: l for l in so.lines}
     d = data.biz_date or biz_today()
     sh = SalesShipment(tenant_id=ctx.tenant_id, doc_no=next_doc_no(ctx, "CK", d), order_id=so.id,
@@ -147,7 +150,7 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None) -> tuple[Sale
         if ol is None:
             raise BizError("出库明细不属于该订单")
         qty = q4(li.qty)
-        check_tolerance(ol.qty, ol.shipped_qty, qty, tol, "出库", f"第{ol.line_no}行")
+        check_tolerance(ol.qty, ol.shipped_qty, qty, tol.over, "出库", f"第{ol.line_no}行")
         settle = settle_qty_for(li, qty, tol, f"第{ol.line_no}行")
         batch = (li.batch_no or "").strip()
         picks = [(batch, qty)] if batch else inventory.fifo_allocate(ctx, wh.id, ol.product_id, qty)
@@ -176,6 +179,9 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None) -> tuple[Sale
     charges = post_charges(ctx, doc_type="sales_shipment", doc=sh, charges=data.charges, default_supplier_id=None,
                            order_id=None, order_doc_no=so.doc_no, biz_date=d)
     sh.charge_amount = money(sum((c.amount for c in charges), ZERO))
+    cch = post_customer_charges(ctx, doc_type="sales_shipment", doc=sh, charges=data.customer_charges, customer=cust,
+                                order_id=so.id, order_doc_no=so.doc_no, biz_date=d)
+    sh.customer_charge_amount = money(sum((c.amount for c in cch), ZERO))
     finance.create_open_item(ctx, kind="AR", customer_id=so.customer_id, source_type="sales_shipment",
                              source_id=sh.id, doc_no=sh.doc_no, order_id=so.id, order_doc_no=so.doc_no,
                              biz_date=d, terms_days=cust.payment_terms_days, amount=total)
@@ -241,37 +247,33 @@ def return_goods(ctx: Ctx, shipment_id: int, data: ReturnIn, idem: str | None) -
 
 
 def order_profit(ctx: Ctx, so: SalesOrder) -> dict:
-    ship_amt, ship_cost, ship_charges = ctx.db.execute(
-        select(func.coalesce(func.sum(SalesShipment.total_amount), 0), func.coalesce(func.sum(SalesShipment.cost_amount), 0),
-               func.coalesce(func.sum(SalesShipment.charge_amount), 0))
-        .where(SalesShipment.order_id == so.id, SalesShipment.tenant_id == ctx.tenant_id)).one()
-    ret_amt, ret_cost = ctx.db.execute(
-        select(func.coalesce(func.sum(SalesReturn.total_amount), 0), func.coalesce(func.sum(SalesReturn.cost_amount), 0))
-        .where(SalesReturn.order_id == so.id, SalesReturn.tenant_id == ctx.tenant_id)).one()
+    from app.services import profit as pf
+    t = pf.totals(ctx, order_id=so.id)
     item_scope = (OpenItem.tenant_id == ctx.tenant_id, OpenItem.kind == "AR", OpenItem.order_id == so.id)
     outstanding = ctx.db.execute(
         select(func.coalesce(func.sum(OpenItem.amount - OpenItem.settled_amount), 0)).where(*item_scope)).scalar_one()
     received = ctx.db.execute(
         select(func.coalesce(func.sum(Allocation.amount), 0)).join(OpenItem, OpenItem.id == Allocation.item_id)
         .where(*item_scope, Allocation.payment_id.is_not(None), Allocation.reversed_at.is_(None))).scalar_one()
-    invoiced = ctx.db.execute(
-        select(func.coalesce(func.sum(OpenItem.invoiced_amount), 0)).where(*item_scope)).scalar_one()
-    revenue = money(D(ship_amt) - D(ret_amt))
-    cost = money(D(ship_cost) - D(ret_cost))
-    freight = money(ship_charges)
-    profit = revenue - cost - freight
+    invoiced, billed = ctx.db.execute(
+        select(func.coalesce(func.sum(OpenItem.invoiced_amount), 0), func.coalesce(func.sum(OpenItem.amount), 0))
+        .where(*item_scope)).one()
+    ship_amt, = ctx.db.execute(select(func.coalesce(func.sum(SalesShipment.total_amount), 0))
+                               .where(SalesShipment.order_id == so.id, SalesShipment.tenant_id == ctx.tenant_id)).one()
     exp_profit = so.total_amount - so.expected_cost
-    t = ctx.db.get(Tenant, ctx.tenant_id)
-    threshold = D((t.settings or {}).get("low_margin_threshold", "0.05"))
-    margin = (profit / revenue) if revenue > 0 else None
+    t_settings = ctx.db.get(Tenant, ctx.tenant_id)
+    threshold = D((t_settings.settings or {}).get("low_margin_threshold", "0.05"))
+    margin = t["margin"]
     exp_margin = (exp_profit / so.total_amount) if so.total_amount > 0 else None
     return {
         "order_amount": so.total_amount, "expected_cost": so.expected_cost, "expected_profit": money(exp_profit),
         "expected_margin": None if exp_margin is None else round(exp_margin, 4),
-        "shipped_amount": money(ship_amt), "returned_amount": money(ret_amt), "revenue": revenue,
-        "cost": cost, "freight": freight, "gross_profit": money(profit), "margin": None if margin is None else round(margin, 4),
+        "shipped_amount": money(ship_amt), "returned_amount": money(D(ship_amt) - t["revenue"]),
+        **t,
+        "billed_amount": money(billed),  # goods + freight billed to the customer, net of returns
         "received_amount": money(received), "outstanding_amount": money(outstanding),
-        "invoiced_amount": money(invoiced), "uninvoiced_amount": money(revenue - D(invoiced)),
+        "collection_rate": round(D(received) / D(billed), 4) if D(billed) > 0 else None,
+        "invoiced_amount": money(invoiced), "uninvoiced_amount": money(D(billed) - D(invoiced)),
         "low_margin": (margin is not None and margin < threshold) or (exp_margin is not None and exp_margin < threshold),
         "low_margin_threshold": threshold,
     }

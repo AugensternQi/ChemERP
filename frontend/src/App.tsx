@@ -28,6 +28,8 @@ const Users = L(() => import('./pages/system'), 'Users')
 const AuditLogs = L(() => import('./pages/system'), 'AuditLogs')
 const Settings = L(() => import('./pages/system'), 'Settings')
 const DataImports = L(() => import('./pages/system/imports'))
+const Demand = L(() => import('./pages/trade/demand'))
+const CostAdjustments = L(() => import('./pages/trade/lists'), 'CostAdjustments')
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAuth((s) => s.token)
@@ -61,6 +63,8 @@ export default function App() {
         <Route path="purchase/orders/:id" element={<OrderDetail kind="purchase" key="po-d" />} />
         <Route path="purchase/orders/:id/edit" element={<OrderForm kind="purchase" key="po-e" />} />
         <Route path="purchase/receipts" element={<DocList kind="purchase" type="fulfil" key="prc" />} />
+ <Route path="purchase/demand" element={<Demand />} />
+        <Route path="purchase/cost-adjustments" element={<CostAdjustments />} />
         <Route path="purchase/returns" element={<DocList kind="purchase" type="return" key="prt" />} />
         <Route path="inventory" element={<Stock />} />
         <Route path="inventory/movements" element={<Movements />} />

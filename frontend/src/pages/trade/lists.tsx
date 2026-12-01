@@ -70,3 +70,25 @@ export function DocList({ kind, type }: { kind: Kind; type: 'fulfil' | 'return' 
     </>
   )
 }
+
+export function CostAdjustments() {
+  const nav = useNavigate()
+  return (
+    <>
+      <PageHeader title="费用补录单" sub={<span className="muted small">入库/出库后补录的运费、装卸费等；原单据不变</span>} />
+      <ListPage tableKey="cost-adjustments" url="/cost-adjustments" searchPlaceholder="补录单号 / 原单号"
+        onRowClick={(r) => r.purchase_order_id ? nav(`/purchase/orders/${r.purchase_order_id}`) : r.sales_order_id && nav(`/sales/orders/${r.sales_order_id}`)}
+        columns={[
+          { title: '单号', dataIndex: 'doc_no', key: 'doc_no', render: (v) => <a className="mono">{v}</a> },
+          { title: '日期', dataIndex: 'biz_date', key: 'biz_date' },
+          { title: '原单', key: 'src', render: (_, r: any) => <Space><Tag>{r.doc_type === 'purchase_receipt' ? '入库单' : '出库单'}</Tag><span className="mono">{r.source_doc_no}</span></Space> },
+          { title: '我方承担', dataIndex: 'total_amount', key: 'total_amount', align: 'right', render: (v) => <Money v={v} /> },
+          { title: '计入库存', dataIndex: 'inventory_amount', key: 'inventory_amount', align: 'right', render: (v, r: any) => r.doc_type === 'purchase_receipt' ? <Money v={v} /> : '-' },
+          { title: '计入销售成本', dataIndex: 'cogs_amount', key: 'cogs_amount', align: 'right', render: (v, r: any) => r.doc_type === 'purchase_receipt' ? <Money v={v} /> : '-' },
+          { title: '向客户收取', dataIndex: 'customer_amount', key: 'customer_amount', align: 'right', render: (v) => <Money v={v} /> },
+          { title: '明细', key: 'charges', render: (_, r: any) => r.charges.map((c: any) => <Tag key={c.id}>{c.bill_to === 'customer' ? '收客户' : c.supplier_name} {c.type_label} ¥{c.amount}</Tag>) },
+          { title: '备注', dataIndex: 'remark', key: 'remark', ellipsis: true },
+        ]} />
+    </>
+  )
+}

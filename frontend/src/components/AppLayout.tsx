@@ -20,8 +20,9 @@ const MENU: Item[] = [
     { key: '/sales/orders', label: '销售订单' }, { key: '/sales/shipments', label: '销售出库单' },
     { key: '/sales/returns', label: '销售退货单' }] },
   { key: 'purchase', label: '采购管理', icon: <ShoppingCartOutlined />, perm: 'purchase:read', children: [
+    { key: '/purchase/demand', label: '采购需求（以销定采）' },
     { key: '/purchase/orders', label: '采购订单' }, { key: '/purchase/receipts', label: '采购入库单' },
-    { key: '/purchase/returns', label: '采购退货单' }] },
+    { key: '/purchase/returns', label: '采购退货单' }, { key: '/purchase/cost-adjustments', label: '费用补录单', perm: 'charge:write' }] },
   { key: 'inventory', label: '库存管理', icon: <DatabaseOutlined />, perm: 'inventory:read', children: [
     { key: '/inventory', label: '库存查询' }, { key: '/inventory/movements', label: '库存流水' },
     { key: '/inventory/adjustments', label: '库存调整' }] },

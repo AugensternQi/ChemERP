@@ -18,6 +18,27 @@ from app.services.common import find_by_idem, get_owned
 router = APIRouter(prefix="/api", tags=["trade"])
 
 SALES_COST_FIELDS = {"ref_unit_cost", "cost_amount", "expected_cost", "charge_amount"}
+SALES_PRICE_FIELDS = {"unit_price", "amount", "total_amount", "entry_price", "customer_charge_amount"}
+PROFIT_PUBLIC = ("order_amount", "shipped_amount", "returned_amount", "invoiced_amount", "uninvoiced_amount",
+                 "revenue", "freight_income", "billed_amount", "received_amount", "outstanding_amount", "collection_rate")
+
+
+def sales_excl(ctx: Ctx) -> frozenset:
+    """Fields hidden on sales documents: cost without cost:view, selling prices without sales:price (D-19)."""
+    ex = set()
+    if not ctx.can("cost:view"):
+        ex |= SALES_COST_FIELDS
+    if not ctx.can("sales:price"):
+        ex |= SALES_PRICE_FIELDS
+    return frozenset(ex)
+
+
+def visible_profit(ctx: Ctx, p: dict) -> dict:
+    if ctx.can("profit:view") and ctx.can("sales:price"):
+        return p
+    if ctx.can("sales:price"):
+        return {k: v for k, v in p.items() if k in PROFIT_PUBLIC}
+    return {}
 
 
 def _names(ctx: Ctx, model, ids) -> dict:
@@ -50,15 +71,42 @@ def _line_rows(ctx: Ctx, lines, exclude=frozenset()):
     return out
 
 
-def _charges(ctx: Ctx, doc_type: str, doc_ids: list[int]) -> dict[int, list]:
+def _charges(ctx: Ctx, doc_type: str, doc_ids: list[int], payable: bool = True, customer: bool = True) -> dict[int, list]:
+    """Charges per document. payable = paid by us (carrier/supplier); customer = billed to the customer."""
     from app.services.charges import charge_label
-    if not doc_ids:
+    if not doc_ids or not (payable or customer):
         return {}
     out: dict[int, list] = {}
-    for c, name in ctx.db.execute(select(DocCharge, Supplier.name).join(Supplier, Supplier.id == DocCharge.supplier_id)
-                                  .where(DocCharge.tenant_id == ctx.tenant_id, DocCharge.doc_type == doc_type,
-                                         DocCharge.doc_id.in_(doc_ids)).order_by(DocCharge.id)).all():
-        out.setdefault(c.doc_id, []).append(row(c, supplier_name=name, type_label=charge_label(c.charge_type)))
+    stmt = (select(DocCharge, Supplier.name, Customer.name)
+            .outerjoin(Supplier, Supplier.id == DocCharge.supplier_id)
+            .outerjoin(Customer, Customer.id == DocCharge.customer_id)
+            .where(DocCharge.tenant_id == ctx.tenant_id, DocCharge.doc_type == doc_type, DocCharge.doc_id.in_(doc_ids))
+            .order_by(DocCharge.id))
+    if not payable:
+        stmt = stmt.where(DocCharge.customer_id.is_not(None))
+    if not customer:
+        stmt = stmt.where(DocCharge.supplier_id.is_not(None))
+    for c, sname, cname in ctx.db.execute(stmt).all():
+        out.setdefault(c.doc_id, []).append(row(c, supplier_name=sname, customer_name=cname,
+                                                bill_to="customer" if c.customer_id else "payable",
+                                                type_label=charge_label(c.charge_type)))
+    return out
+
+
+def _cost_adjustments(ctx: Ctx, doc_type: str, doc_ids: list[int], payable: bool = True, customer: bool = True) -> dict[int, list]:
+    from app.models import CostAdjustment
+    if not doc_ids:
+        return {}
+    adjs = ctx.db.execute(select(CostAdjustment).where(CostAdjustment.tenant_id == ctx.tenant_id,
+                                                       CostAdjustment.doc_type == doc_type,
+                                                       CostAdjustment.doc_id.in_(doc_ids)).order_by(CostAdjustment.id)).scalars().all()
+    chg = _charges(ctx, "cost_adjustment", [a.id for a in adjs], payable, customer)
+    out: dict[int, list] = {}
+    for a in adjs:
+        ex = set() if payable else {"total_amount", "inventory_amount", "cogs_amount"}
+        if not customer:
+            ex.add("customer_amount")
+        out.setdefault(a.doc_id, []).append(row(a, exclude=ex, charges=chg.get(a.id, [])))
     return out
 
 
@@ -102,6 +150,7 @@ def _po_detail(ctx: Ctx, po: PurchaseOrder) -> dict:
                              .order_by(PurchaseReturn.id)).scalars().all()
     whs = _names(ctx, Warehouse, [r.warehouse_id for r in receipts])
     chg = _charges(ctx, "purchase_receipt", [r.id for r in receipts])
+    adjs = _cost_adjustments(ctx, "purchase_receipt", [r.id for r in receipts], customer=False)
     users = _names(ctx, User, [po.created_by, po.approved_by])
     sup = ctx.db.get(Supplier, po.supplier_id)
     so = ctx.db.get(SalesOrder, po.sales_order_id) if po.sales_order_id else None
@@ -113,7 +162,7 @@ def _po_detail(ctx: Ctx, po: PurchaseOrder) -> dict:
                                 for pl in po.lines if pl.sales_order_line_id in so_lines}, created_by_name=users.get(po.created_by),
                approved_by_name=users.get(po.approved_by), lines=_line_rows(ctx, po.lines),
                receipts=[row(r, warehouse_name=whs.get(r.warehouse_id), lines=_line_rows(ctx, r.lines),
-                             charges=chg.get(r.id, [])) for r in receipts],
+                             charges=chg.get(r.id, []), adjustments=adjs.get(r.id, [])) for r in receipts],
                returns=[row(r, lines=_line_rows(ctx, r.lines)) for r in returns])
 
 
@@ -223,14 +272,14 @@ def list_sales_orders(q: str | None = None, status: str | None = None, customer_
         stmt = stmt.where(SalesOrder.order_date <= date_to)
     rows, total = paginate(ctx, stmt, page, page_size, SalesOrder, sort, order,
                            [SalesOrder.order_date.desc(), SalesOrder.id.desc()])
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     users = _names(ctx, User, [so.salesperson_id for so, _ in rows])
     return {"items": [row(so, exclude=excl, customer_name=n, salesperson_name=users.get(so.salesperson_id))
                       for so, n in rows], "total": total}
 
 
 def _so_detail(ctx: Ctx, so: SalesOrder) -> dict:
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     shipments = ctx.db.execute(select(SalesShipment).where(SalesShipment.order_id == so.id,
                                                            SalesShipment.tenant_id == ctx.tenant_id)
                                .order_by(SalesShipment.id)).scalars().all()
@@ -238,7 +287,10 @@ def _so_detail(ctx: Ctx, so: SalesOrder) -> dict:
                                                        SalesReturn.tenant_id == ctx.tenant_id)
                              .order_by(SalesReturn.id)).scalars().all()
     whs = _names(ctx, Warehouse, [s.warehouse_id for s in shipments])
-    chg = _charges(ctx, "sales_shipment", [s.id for s in shipments]) if ctx.can("cost:view") else {}
+    chg = _charges(ctx, "sales_shipment", [s.id for s in shipments], payable=ctx.can("cost:view"),
+                   customer=ctx.can("sales:price"))
+    adjs = _cost_adjustments(ctx, "sales_shipment", [s.id for s in shipments], payable=ctx.can("cost:view"),
+                             customer=ctx.can("sales:price"))
     users = _names(ctx, User, [so.created_by, so.approved_by, so.salesperson_id])
     cust = ctx.db.get(Customer, so.customer_id)
     profit = ss.order_profit(ctx, so)
@@ -248,15 +300,12 @@ def _so_detail(ctx: Ctx, so: SalesOrder) -> dict:
             select(PurchaseOrder, Supplier.name).join(Supplier, Supplier.id == PurchaseOrder.supplier_id)
             .where(PurchaseOrder.tenant_id == ctx.tenant_id, PurchaseOrder.sales_order_id == so.id)
             .order_by(PurchaseOrder.id)).all()]
-    if not ctx.can("cost:view"):
-        profit = {k: v for k, v in profit.items() if k in ("order_amount", "shipped_amount", "returned_amount",
-                                                           "invoiced_amount", "uninvoiced_amount",
-                                                           "revenue", "received_amount", "outstanding_amount")}
+    profit = visible_profit(ctx, profit)
     return row(so, exclude=excl, customer_name=cust.name, created_by_name=users.get(so.created_by),
                approved_by_name=users.get(so.approved_by), salesperson_name=users.get(so.salesperson_id),
                lines=_line_rows(ctx, so.lines, excl),
                shipments=[row(s, exclude=excl, warehouse_name=whs.get(s.warehouse_id), charges=chg.get(s.id, []),
-                              lines=_line_rows(ctx, s.lines, excl)) for s in shipments],
+                              adjustments=adjs.get(s.id, []), lines=_line_rows(ctx, s.lines, excl)) for s in shipments],
                returns=[row(r, exclude=excl, lines=_line_rows(ctx, r.lines, excl)) for r in returns],
                profit=row_profit(profit), linked_purchase_orders=linked_pos)
 
@@ -307,7 +356,7 @@ def ship_sales_order(so_id: int, data: ShipmentIn, resp: Response, idem: str | N
     sh, created = run_posting(ctx, lambda: ss.ship(ctx, so_id, data, idem),
                               lambda: find_by_idem(ctx, SalesShipment, idem))
     _created(resp, created)
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     return row(sh, exclude=excl, lines=_line_rows(ctx, sh.lines, excl))
 
 
@@ -323,7 +372,7 @@ def list_sales_shipments(q: str | None = None, page: int = 1, page_size: int = 2
     if q:
         stmt = stmt.where(or_(SalesShipment.doc_no.ilike(f"%{q}%"), Customer.name.ilike(f"%{q}%")))
     rows, total = paginate(ctx, stmt, page, page_size, default_sort=[SalesShipment.id.desc()])
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     return {"items": [row(r, exclude=excl, customer_name=c, warehouse_name=w, order_doc_no=o)
                       for r, c, w, o in rows], "total": total}
 
@@ -332,7 +381,7 @@ def list_sales_shipments(q: str | None = None, page: int = 1, page_size: int = 2
 def get_sales_shipment(sh_id: int, ctx: Ctx = Depends(require("sales:read"))):
     sh = get_owned(ctx, SalesShipment, sh_id, "销售出库单")
     so = ss.get_visible_order(ctx, sh.order_id)
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     return row(sh, exclude=excl, order_doc_no=so.doc_no, customer_name=ctx.db.get(Customer, sh.customer_id).name,
                warehouse_name=ctx.db.get(Warehouse, sh.warehouse_id).name, lines=_line_rows(ctx, sh.lines, excl))
 
@@ -343,7 +392,7 @@ def return_sales(sh_id: int, data: ReturnIn, resp: Response, idem: str | None = 
     rt, created = run_posting(ctx, lambda: ss.return_goods(ctx, sh_id, data, idem),
                               lambda: find_by_idem(ctx, SalesReturn, idem))
     _created(resp, created)
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     return row(rt, exclude=excl, lines=_line_rows(ctx, rt.lines, excl))
 
 
@@ -354,7 +403,7 @@ def list_sales_returns(page: int = 1, page_size: int = 20, ctx: Ctx = Depends(re
             .where(SalesReturn.tenant_id == ctx.tenant_id))
     stmt = ss.visible_filter(ctx, stmt)
     rows, total = paginate(ctx, stmt, page, page_size, default_sort=[SalesReturn.id.desc()])
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     return {"items": [row(r, exclude=excl, customer_name=c) for r, c in rows], "total": total}
 
 
@@ -395,6 +444,75 @@ def direct_ship(po_id: int, data: DirectShipIn, resp: Response, idem: str | None
         rc = find_by_idem(ctx, PurchaseReceipt, rkey)
         out["rc"], out["sh"] = rc, ctx.db.execute(select(SalesShipment).where(SalesShipment.direct_receipt_id == rc.id)).scalar_one()
     _created(resp, created)
-    excl = frozenset() if ctx.can("cost:view") else SALES_COST_FIELDS
+    excl = sales_excl(ctx)
     return {"receipt": row(out["rc"], lines=_line_rows(ctx, out["rc"].lines)),
             "shipment": row(out["sh"], exclude=excl, lines=_line_rows(ctx, out["sh"].lines, excl))}
+
+
+# ====================================================================== late costs (费用补录)
+from app.schemas.trade import CostAdjustIn  # noqa: E402
+from app.services import cost_adjust  # noqa: E402
+
+
+@router.post("/cost-adjustments")
+def post_cost_adjustment(data: CostAdjustIn, resp: Response, idem: str | None = Depends(idempotency_key),
+                         ctx: Ctx = Depends(require("charge:write"))):
+    from app.models import CostAdjustment
+    if data.customer_charges and not ctx.can("sales:price"):
+        from fastapi import HTTPException
+        raise HTTPException(403, "无权限：向客户收取费用需要 sales:price")
+    adj, created = run_posting(ctx, lambda: cost_adjust.create(ctx, data, idem),
+                               lambda: find_by_idem(ctx, CostAdjustment, idem))
+    _created(resp, created)
+    return row(adj, lines=[row(l) for l in adj.lines],
+               charges=_charges(ctx, "cost_adjustment", [adj.id]).get(adj.id, []))
+
+
+@router.get("/cost-adjustments")
+def list_cost_adjustments(doc_type: str | None = None, q: str | None = None, page: int = 1, page_size: int = 20,
+                          ctx: Ctx = Depends(require("charge:write"))):
+    from app.models import CostAdjustment
+    stmt = select(CostAdjustment).where(CostAdjustment.tenant_id == ctx.tenant_id)
+    if doc_type:
+        stmt = stmt.where(CostAdjustment.doc_type == doc_type)
+    if not ctx.can("sales:price"):
+        stmt = stmt.where(CostAdjustment.doc_type == "purchase_receipt")
+    if q:
+        stmt = stmt.where(or_(CostAdjustment.doc_no.ilike(f"%{q}%"), CostAdjustment.source_doc_no.ilike(f"%{q}%")))
+    rows, total = paginate(ctx, stmt, page, page_size, default_sort=[CostAdjustment.id.desc()])
+    chg = _charges(ctx, "cost_adjustment", [r[0].id for r in rows])
+    return {"items": [row(a, charges=chg.get(a.id, [])) for (a,) in rows], "total": total}
+
+
+# ====================================================================== purchasing demand (no selling prices)
+@router.get("/procurement/demand")
+def procurement_demand(q: str | None = None, only_uncovered: bool = True, ctx: Ctx = Depends(require("purchase:read"))):
+    """Open sales demand for buyers: approved sales order lines not yet shipped, with quantities already on linked
+    purchase orders. Deliberately contains no selling prices or profit (D-19)."""
+    from app.models import SalesOrderLine
+    stmt = (select(SalesOrder, Customer.name, SalesOrderLine)
+            .join(Customer, Customer.id == SalesOrder.customer_id)
+            .join(SalesOrderLine, SalesOrderLine.order_id == SalesOrder.id)
+            .where(SalesOrder.tenant_id == ctx.tenant_id, SalesOrder.status.in_(("approved", "partial")),
+                   SalesOrderLine.shipped_qty < SalesOrderLine.qty)
+            .order_by(SalesOrder.delivery_date.asc().nulls_last(), SalesOrder.id, SalesOrderLine.line_no))
+    if q:
+        stmt = stmt.where(or_(SalesOrder.doc_no.ilike(f"%{q}%"), Customer.name.ilike(f"%{q}%")))
+    rows = ctx.db.execute(stmt.limit(1000)).all()
+    linked = proc.linked_qty(ctx, [l.id for _, _, l in rows])
+    prods = _products(ctx, [l.product_id for _, _, l in rows])
+    items = []
+    for so, cname, l in rows:
+        open_qty = l.qty - l.shipped_qty
+        uncovered = open_qty - linked.get(l.id, 0)
+        if only_uncovered and uncovered <= 0:
+            continue
+        p = prods[l.product_id]
+        items.append(ser({"sales_order_id": so.id, "doc_no": so.doc_no, "customer_name": cname,
+                          "order_date": so.order_date, "delivery_date": so.delivery_date, "status": so.status,
+                          "line_id": l.id, "line_no": l.line_no, "product_id": p.id, "product_code": p.code,
+                          "product_name": p.name, "spec": p.spec, "base_unit": p.base_unit, "unit": l.unit,
+                          "unit_factor": l.unit_factor, "ordered_qty": l.qty, "shipped_qty": l.shipped_qty,
+                          "open_qty": open_qty, "linked_po_qty": linked.get(l.id, 0),
+                          "uncovered_qty": max(uncovered, 0)}))
+    return {"items": items, "total": len(items)}

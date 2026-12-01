@@ -29,7 +29,7 @@ class InventoryMovement(IdMixin, TenantMixin, Base):
     __tablename__ = "inventory_movements"
     __table_args__ = (
         UniqueConstraint("tenant_id", "source_type", "source_line_id", name="uq_inv_mov_source"),
-        CheckConstraint("qty <> 0", name="ck_inv_mov_qty_nonzero"),
+        CheckConstraint("qty <> 0 OR move_type = 'cost_adjust'", name="ck_inv_mov_qty_nonzero"),
     )
     warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False, index=True)
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False, index=True)

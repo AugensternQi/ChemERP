@@ -5,6 +5,6 @@ from app.models.inventory import (InventoryAdjustment, InventoryAdjustmentLine, 
                                   InventoryMovement)
 from app.models.master import (Customer, FinanceAccount, Product, ProductCategory, ProductUnit, Supplier,  # noqa: F401
                                Warehouse)  # noqa: F401
-from app.models.trade import (DocCharge, PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, PurchaseReceiptLine,  # noqa: F401
+from app.models.trade import (CostAdjustment, CostAdjustmentLine, DocCharge, PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, PurchaseReceiptLine,  # noqa: F401
                               PurchaseReturn, PurchaseReturnLine, SalesOrder, SalesOrderLine, SalesReturn,
                               SalesReturnLine, SalesShipment, SalesShipmentLine)

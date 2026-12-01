@@ -33,7 +33,7 @@ def test_receipt_freight_allocated_into_inventory_cost(T):
     T["warehouse"].ok("post", f"/api/sales-orders/{so['id']}/shipments", {"warehouse_id": T["wh"], "lines": [
         {"order_line_id": so["lines"][0]["id"], "qty": "500"}]}, idem=idem())
     p = T["manager"].ok("get", f"/api/sales-orders/{so['id']}")["profit"]
-    assert D(p["cost"]) == D("1150.00") and D(p["gross_profit"]) == D("350.00")
+    assert D(p["cost"]) == D("1150.00") and D(p["spread"]) == D("350.00")
     check_invariants(T["tenant_id"])
 
 
@@ -54,10 +54,13 @@ def test_shipment_freight_reduces_profit_and_creates_payable(T):
     assert "charge_amount" not in sh  # hidden from warehouse role (cost)
     prof = T["manager"].ok("get", f"/api/sales-orders/{so['id']}")["profit"]
     assert D(prof["revenue"]) == D("1500.00") and D(prof["cost"]) == D("1000.00") and D(prof["freight"]) == D("80.00")
-    assert D(prof["gross_profit"]) == D("420.00") and D(prof["margin"]) == D("0.28")
+    # tax-inclusive spread 500; ex-VAT: 1327.43 - 884.96 = 442.48 (13%); freight 80 / 1.09 = 73.39 -> contribution 369.08
+    assert D(prof["spread"]) == D("500.00") and D(prof["gross_profit"]) == D("442.48")
+    assert D(prof["contribution"]) == D("369.08") and D(prof["margin"]) == D("0.3333")
     assert balance(T, "AP", carrier["id"]) == D("80.00")
     assert balance(T, "AR", cust["id"]) == D("1500.00")
-    assert D(T["manager"].ok("get", "/api/dashboard")["kpi"]["gross_profit_30d"]) == D("420.00")
+    kpi = T["manager"].ok("get", "/api/dashboard")["kpi"]
+    assert D(kpi["gross_profit_30d"]) == D("442.48") and D(kpi["contribution_30d"]) == D("369.08")
     assert D(stock_row(T, p["id"])["qty"]) == 0
     # cross-tenant payee rejected
     check_invariants(T["tenant_id"])

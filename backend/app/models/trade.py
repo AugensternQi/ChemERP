@@ -192,6 +192,9 @@ class SalesShipment(_PostedDocMixin, Base):
     cost_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
     # Outbound freight etc. paid by us: reduces order gross profit, does not touch inventory.
     charge_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"), server_default="0")
+    # Freight etc. billed to the customer (separate AR items): freight income, not goods revenue.
+    customer_charge_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"),
+                                                            server_default="0")
     delivery_address: Mapped[str | None] = mapped_column(String(300))
     carrier: Mapped[str | None] = mapped_column(String(100))
     # set when posted by a supplier direct shipment (paired purchase receipt in the virtual warehouse)
@@ -250,18 +253,69 @@ CHARGE_TYPES = {"freight": "运费", "handling": "装卸费", "other": "其他�
 
 
 class DocCharge(IdMixin, TenantMixin, Base):
-    """Additional cost on a posted receipt/shipment (freight, handling). Creates an AP open item to the payee."""
+    """Additional cost on a posted receipt/shipment/cost adjustment (freight, handling).
+
+    supplier_id set  -> payable to that supplier/carrier (AP open item).
+    customer_id set  -> billed to the customer (AR open item, freight income); shipments / shipment adjustments only.
+    """
     __tablename__ = "doc_charges"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_doc_charge_amount_pos"),
-        CheckConstraint("doc_type IN ('purchase_receipt','sales_shipment')", name="ck_doc_charge_doc_type"),
+        CheckConstraint("doc_type IN ('purchase_receipt','sales_shipment','cost_adjustment')",
+                        name="ck_doc_charge_doc_type"),
         CheckConstraint("allocate_by IN ('amount','qty','none')", name="ck_doc_charge_alloc"),
+        CheckConstraint("(supplier_id IS NOT NULL AND customer_id IS NULL) OR "
+                        "(supplier_id IS NULL AND customer_id IS NOT NULL)", name="ck_doc_charge_party"),
     )
     doc_type: Mapped[str] = mapped_column(String(30), nullable=False)
     doc_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
     charge_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id"), nullable=False)
+    supplier_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("suppliers.id"))
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     allocate_by: Mapped[str] = mapped_column(String(10), nullable=False, default="amount")
     remark: Mapped[str | None] = mapped_column(String(300))
     item_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("open_items.id"))
+
+
+class CostAdjustment(_PostedDocMixin, Base):
+    """费用补录: freight/handling recorded after a receipt or shipment was posted (posted, immutable).
+
+    On a receipt the payable charges are allocated to its lines; the share of goods still in stock revalues the
+    batch (value-only inventory movement), the rest is recognised immediately as cost of goods sold (cogs_amount),
+    attributed to a sales order when it can be traced (direct shipments). On a shipment, payable charges are
+    outbound freight of the order and customer charges are freight income. See DECISIONS D-17.
+    """
+    __tablename__ = "cost_adjustments"
+    __table_args__ = _doc_constraints("cadj") + (
+        CheckConstraint("doc_type IN ('purchase_receipt','sales_shipment')", name="ck_cadj_doc_type"),
+    )
+    doc_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    doc_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    source_doc_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    purchase_order_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("purchase_orders.id"), index=True)
+    sales_order_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sales_orders.id"), index=True)
+    # total_amount = payable charges; customer_amount = charges billed to the customer
+    customer_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    inventory_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    cogs_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    lines: Mapped[list["CostAdjustmentLine"]] = relationship(order_by="CostAdjustmentLine.id")
+
+
+class CostAdjustmentLine(IdMixin, TenantMixin, Base):
+    """Allocation of a receipt cost adjustment to one receipt line: inventory_amount + cogs_amount = amount."""
+    __tablename__ = "cost_adjustment_lines"
+    __table_args__ = (
+        CheckConstraint("amount = inventory_amount + cogs_amount", name="ck_cadjl_split"),
+        CheckConstraint("inventory_amount >= 0 AND cogs_amount >= 0", name="ck_cadjl_nonneg"),
+    )
+    adjustment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cost_adjustments.id"), nullable=False, index=True)
+    receipt_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchase_receipt_lines.id"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("warehouses.id"), nullable=False)
+    batch_no: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
+    stock_qty: Mapped[Decimal] = mapped_column(Qty, nullable=False, default=Decimal("0"))  # qty still in stock
+    inventory_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    cogs_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    sales_order_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sales_orders.id"))

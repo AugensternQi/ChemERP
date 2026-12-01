@@ -132,7 +132,7 @@ def _enrich_customers(ctx: Ctx, items: list[dict]):
     users = dict(ctx.db.execute(select(User.id, User.display_name).where(User.tenant_id == ctx.tenant_id)).all())
     for i in items:
         i["salesperson_name"] = users.get(i.get("salesperson_id"))
-        if ctx.can("finance:read") or ctx.can("sales:read"):
+        if ctx.can("finance:read") or ctx.can("sales:price"):
             i["receivable"] = ser(party_balance(ctx, "AR", i["id"])["balance"])
 
 
@@ -293,7 +293,7 @@ def price_history(product_id: int, customer_id: int | None = None, supplier_id: 
     """Historical transaction prices (from approved orders) for fast quoting."""
     get_owned(ctx, Product, product_id, "商品")
     out = {}
-    if ctx.can("sales:read"):
+    if ctx.can("sales:price"):
         stmt = (select(SalesOrder.doc_no, SalesOrder.order_date, Customer.name, SalesOrderLine.unit_qty,
                        SalesOrderLine.entry_price, SalesOrderLine.unit)
                 .join(SalesOrder, SalesOrder.id == SalesOrderLine.order_id)

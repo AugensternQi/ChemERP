@@ -67,6 +67,7 @@ def test_settlement_quantity_differs_from_delivery(T):
     # shipped 10.00 t, customer's weighbridge signs 9.95 t -> bill 9.95 t
     sh = T["warehouse"].ok("post", f"/api/sales-orders/{so['id']}/shipments", {"warehouse_id": T["wh"], "lines": [
         {"order_line_id": so["lines"][0]["id"], "qty": "10000", "settle_qty": "9950"}]}, idem=idem())
+    sh = T["manager"].ok("get", f"/api/sales-shipments/{sh['id']}")
     assert D(sh["total_amount"]) == D("49750.00")
     assert balance(T, "AR", cust["id"]) == D("49750.00")
     assert D(stock_row(T, p["id"])["qty"]) == 10060
@@ -93,6 +94,7 @@ def test_partial_return_values_follow_settled_amount(T):
     T["manager"].ok("post", f"/api/sales-orders/{so['id']}/approve")
     sh = T["warehouse"].ok("post", f"/api/sales-orders/{so['id']}/shipments", {"warehouse_id": T["wh"], "lines": [
         {"order_line_id": so["lines"][0]["id"], "qty": "3000", "settle_qty": "2970"}]}, idem=idem())  # 99 小桶 billed
+    sh = T["manager"].ok("get", f"/api/sales-shipments/{sh['id']}")
     assert D(sh["total_amount"]) == D("14850.00")
     # return 10 of 100 drums physically (300 kg): credit = 10% of billed value
     rt = T["manager"].ok("post", f"/api/sales-shipments/{sh['id']}/returns", {"lines": [
@@ -114,5 +116,6 @@ def test_fifo_split_keeps_settled_value_exact(T):
         {"order_line_id": so["lines"][0]["id"], "qty": "500", "settle_qty": "499"}]}, idem=idem())
     assert [l["batch_no"] for l in sh["lines"]] == ["B1", "B2"]
     assert sum(D(l["settle_qty"]) for l in sh["lines"]) == 499
+    sh = T["manager"].ok("get", f"/api/sales-shipments/{sh['id']}")
     assert D(sh["total_amount"]) == D("3493.00")  # 0.499 t × 6999.99 = 3492.995 -> 3493.00, split across batches
     check_invariants(T["tenant_id"])

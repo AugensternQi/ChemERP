@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from app.db import get_db
 from app.deps import Ctx, get_ctx, require
 from app.models import (AuditLog, Customer, InventoryBalance, OpenItem, Payment, Product, PurchaseOrder,
-                        SalesOrder, SalesReturn, SalesShipment, Supplier, Tenant, User)
+                        SalesOrder, SalesReturn, SalesShipment, Supplier, Tenant, User, Warehouse)
 from app.numbers import biz_today, money
 from app.permissions import ROLE_LABELS
 from app.routers.util import paginate
@@ -56,19 +56,14 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
     today = biz_today()
     month_start = today.replace(day=1)
     show_cost = ctx.can("cost:view")
-    show_fin = ctx.can("finance:read") or ctx.can("cost:view")
+    show_price = ctx.can("sales:price")
+    show_profit = ctx.can("profit:view") and show_price
+    show_fin = ctx.can("finance:read")
+    from app.services import profit as pf
 
-    def sales_between(d1, d2):
-        s = db.execute(select(func.coalesce(func.sum(SalesShipment.total_amount), 0),
-                              func.coalesce(func.sum(SalesShipment.cost_amount + SalesShipment.charge_amount), 0))
-                       .where(SalesShipment.tenant_id == tid, SalesShipment.biz_date.between(d1, d2))).one()
-        r = db.execute(select(func.coalesce(func.sum(SalesReturn.total_amount), 0),
-                              func.coalesce(func.sum(SalesReturn.cost_amount), 0))
-                       .where(SalesReturn.tenant_id == tid, SalesReturn.biz_date.between(d1, d2))).one()
-        return Decimal(s[0]) - Decimal(r[0]), Decimal(s[1]) - Decimal(r[1])
-
-    rev_m, cost_m = sales_between(month_start, today)
-    rev_30, cost_30 = sales_between(today - timedelta(days=29), today)
+    p_month = pf.totals(ctx, date_from=month_start, date_to=today)
+    p_30 = pf.totals(ctx, date_from=today - timedelta(days=29), date_to=today)
+    rev_m, rev_30 = p_month["revenue"], p_30["revenue"]
 
     def balance(kind):
         items = db.execute(select(func.coalesce(func.sum(OpenItem.amount), 0))
@@ -84,7 +79,8 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
                          .where(OpenItem.tenant_id == tid, OpenItem.kind == "AR", OpenItem.amount > 0,
                                 OpenItem.settled_amount < OpenItem.amount, OpenItem.due_date < today)).one()
     inv_value = db.execute(select(func.coalesce(func.sum(InventoryBalance.amount), 0))
-                           .where(InventoryBalance.tenant_id == tid)).scalar_one()
+                           .join(Warehouse, Warehouse.id == InventoryBalance.warehouse_id)
+                           .where(InventoryBalance.tenant_id == tid, Warehouse.is_virtual.is_(False))).scalar_one()
     so_pending = db.execute(ss.visible_filter(ctx, select(func.count(SalesOrder.id)).where(
         SalesOrder.tenant_id == tid, SalesOrder.status.in_(("draft", "approved", "partial"))))).scalar_one()
     po_pending = db.execute(select(func.count(PurchaseOrder.id)).where(
@@ -92,22 +88,25 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
     so_draft = db.execute(ss.visible_filter(ctx, select(func.count(SalesOrder.id)).where(
         SalesOrder.tenant_id == tid, SalesOrder.status == "draft"))).scalar_one()
 
-    # 30-day daily trend
+    # 30-day daily trend (goods revenue; recognised gross profit ex-VAT)
     start = today - timedelta(days=29)
-    daily = dict((d, (a, c)) for d, a, c in db.execute(
-        select(SalesShipment.biz_date, func.sum(SalesShipment.total_amount),
-               func.sum(SalesShipment.cost_amount + SalesShipment.charge_amount))
-        .where(SalesShipment.tenant_id == tid, SalesShipment.biz_date >= start).group_by(SalesShipment.biz_date)).all())
+    gf = pf.goods_facts(ctx)
+    daily = {d: (a, r, c) for d, a, r, c in db.execute(
+        select(gf.c.biz_date, func.sum(gf.c.amount), func.sum(gf.c.amount / (1 + gf.c.tax_rate)),
+               func.sum(gf.c.cost / (1 + gf.c.tax_rate)))
+        .where(gf.c.biz_date >= start).group_by(gf.c.biz_date)).all()}
     trend = []
     for i in range(30):
         d = start + timedelta(days=i)
-        a, c = daily.get(d, (0, 0))
-        pt = {"date": d.isoformat(), "revenue": ser(money(a))}
-        if show_cost:
-            pt["profit"] = ser(money(Decimal(a) - Decimal(c)))
+        a, rn, cn = daily.get(d, (0, 0, 0))
+        pt = {"date": d.isoformat()}
+        if show_price:
+            pt["revenue"] = ser(money(a))
+        if show_profit:
+            pt["profit"] = ser(money(Decimal(rn) - Decimal(cn)))
         trend.append(pt)
 
-    top_customers = [ser({"name": n, "amount": a}) for n, a in db.execute(
+    top_customers = [] if not show_price else [ser({"name": n, "amount": a}) for n, a in db.execute(
         select(Customer.name, func.sum(SalesShipment.total_amount).label("amt"))
         .join(Customer, Customer.id == SalesShipment.customer_id)
         .where(SalesShipment.tenant_id == tid, SalesShipment.biz_date >= today - timedelta(days=89))
@@ -141,12 +140,17 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
                                            .order_by(AuditLog.id.desc()).limit(10)).scalars()]
     uninvoiced = db.execute(select(func.coalesce(func.sum(OpenItem.amount - OpenItem.invoiced_amount), 0))
                             .where(OpenItem.tenant_id == tid, OpenItem.kind == "AR")).scalar_one()
-    kpi = {"sales_month": ser(money(rev_m)), "sales_30d": ser(money(rev_30)), "pending_sales_orders": so_pending, "draft_sales_orders": so_draft,
-           "pending_purchase_orders": po_pending}
+    kpi = {"pending_sales_orders": so_pending, "draft_sales_orders": so_draft, "pending_purchase_orders": po_pending}
+    if show_price:
+        kpi.update({"sales_month": ser(rev_m), "sales_30d": ser(rev_30),
+                    "freight_income_30d": ser(p_30["freight_income"])})
+    if show_profit:
+        kpi.update({"gross_profit_month": ser(p_month["gross_profit"]), "gross_profit_30d": ser(p_30["gross_profit"]),
+                    "gross_margin_month": ser(p_month["margin"]), "gross_margin_30d": ser(p_30["margin"]),
+                    "spread_30d": ser(p_30["spread"]), "contribution_30d": ser(p_30["contribution"]),
+                    "revenue_net_30d": ser(p_30["revenue_net"])})
     if show_cost:
-        kpi.update({"gross_profit_month": ser(money(rev_m - cost_m)), "gross_profit_30d": ser(money(rev_30 - cost_30)),
-                    "gross_margin_month": ser(round((rev_m - cost_m) / rev_m, 4)) if rev_m else None,
-                    "inventory_value": ser(money(inv_value))})
+        kpi["inventory_value"] = ser(money(inv_value))
     if show_fin:
         kpi.update({"receivable": ser(balance("AR")), "payable": ser(balance("AP")),
                     "overdue_receivable": ser(money(overdue[0])), "overdue_count": overdue[1],
@@ -190,7 +194,8 @@ def global_search(q: str, ctx: Ctx = Depends(get_ctx)):
         stmt = ss.visible_filter(ctx, select(SalesOrder).where(SalesOrder.tenant_id == tid,
                                                                 SalesOrder.doc_no.ilike(like)).limit(5))
         for so in ctx.db.execute(stmt).scalars():
-            out.append({"type": "sales_order", "id": so.id, "title": so.doc_no, "sub": f"¥{so.total_amount}"})
+            out.append({"type": "sales_order", "id": so.id, "title": so.doc_no,
+                        "sub": f"¥{so.total_amount}" if ctx.can("sales:price") else so.status})
     if ctx.can("purchase:read"):
         for po in ctx.db.execute(select(PurchaseOrder).where(PurchaseOrder.tenant_id == tid,
                                                              PurchaseOrder.doc_no.ilike(like)).limit(5)).scalars():
@@ -198,29 +203,70 @@ def global_search(q: str, ctx: Ctx = Depends(get_ctx)):
     return {"items": out}
 
 
+SETTING_KEYS = ("over_delivery_tolerance", "receipt_over_tolerance", "shipment_over_tolerance", "settle_over_tolerance",
+                "settle_under_tolerance", "low_margin_threshold", "freight_tax_rate", "cert_alert_days",
+                "batch_expiry_alert_days", "quote_valid_days")
+
+
 @router.get("/settings")
 def get_settings(ctx: Ctx = Depends(get_ctx)):
+    from app.services.trade_common import tenant_settings
     t = ctx.db.get(Tenant, ctx.tenant_id)
-    s = {"over_delivery_tolerance": "0.05", "low_margin_threshold": "0.05"}
-    s.update(t.settings or {})
-    return {"company_name": t.name, **s}
+    return {"company_name": t.name, **{k: v for k, v in tenant_settings(ctx).items()},
+            "company": (t.settings or {}).get("company", {})}
+
+
+class CompanyIn(BaseModel):
+    """Letterhead for printed documents."""
+    address: str | None = None
+    phone: str | None = None
+    tax_no: str | None = None
+    bank: str | None = None
 
 
 class SettingsIn(BaseModel):
     company_name: str
     over_delivery_tolerance: Decimal
     low_margin_threshold: Decimal
+    receipt_over_tolerance: Decimal | None = None
+    shipment_over_tolerance: Decimal | None = None
+    settle_over_tolerance: Decimal | None = None
+    settle_under_tolerance: Decimal | None = None
+    freight_tax_rate: Decimal | None = None
+    cert_alert_days: int | None = None
+    batch_expiry_alert_days: int | None = None
+    quote_valid_days: int | None = None
+    company: CompanyIn | None = None
 
 
 @router.put("/settings")
 def update_settings(data: SettingsIn, ctx: Ctx = Depends(require("user:manage"))):
     from app.services.common import BizError, audit
-    if not (0 <= data.over_delivery_tolerance <= Decimal("0.5")) or not (0 <= data.low_margin_threshold < 1):
+    half = Decimal("0.5")
+    for k in ("over_delivery_tolerance", "receipt_over_tolerance", "shipment_over_tolerance", "settle_over_tolerance"):
+        v = getattr(data, k)
+        if v is not None and not (0 <= v <= half):
+            raise BizError("超量容差应在 0 ~ 50% 之间")
+    if data.settle_under_tolerance is not None and not (0 <= data.settle_under_tolerance <= 1):
+        raise BizError("结算少于实际的容差应在 0 ~ 100% 之间（100% 表示不限制）")
+    if not (0 <= data.low_margin_threshold < 1) or (data.freight_tax_rate is not None and not 0 <= data.freight_tax_rate < 1):
         raise BizError("参数超出范围")
+    for k in ("cert_alert_days", "batch_expiry_alert_days", "quote_valid_days"):
+        v = getattr(data, k)
+        if v is not None and not (0 < v <= 3650):
+            raise BizError("天数应在 1 ~ 3650 之间")
     t = ctx.db.get(Tenant, ctx.tenant_id)
     t.name = data.company_name
-    t.settings = {**(t.settings or {}), "over_delivery_tolerance": str(data.over_delivery_tolerance),
-                  "low_margin_threshold": str(data.low_margin_threshold)}
+    new = dict(t.settings or {})
+    for k in SETTING_KEYS:
+        v = getattr(data, k)
+        if v is None:
+            new.pop(k, None) if k not in ("over_delivery_tolerance", "low_margin_threshold") else None
+        else:
+            new[k] = str(v) if isinstance(v, Decimal) else v
+    if data.company is not None:
+        new["company"] = data.company.model_dump()
+    t.settings = new
     audit(ctx, "update", "settings", t.id, "修改系统参数", detail=ser(data.model_dump()))
     ctx.db.commit()
     return get_settings(ctx)
