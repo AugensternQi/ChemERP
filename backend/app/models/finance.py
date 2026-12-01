@@ -2,11 +2,11 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, String, Text,
-                        UniqueConstraint, func)
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text,
+                        UniqueConstraint, func, text)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, IdMixin, Money, TenantMixin
+from app.models.base import Base, IdMixin, Money, Price, TenantMixin
 
 
 class OpenItem(IdMixin, TenantMixin, Base):
@@ -29,6 +29,11 @@ class OpenItem(IdMixin, TenantMixin, Base):
             "(amount < 0 AND settled_amount <= 0 AND settled_amount >= amount)",
             name="ck_open_item_settled_range",
         ),
+        CheckConstraint(
+            "(amount >= 0 AND invoiced_amount >= 0 AND invoiced_amount <= amount) OR "
+            "(amount < 0 AND invoiced_amount <= 0 AND invoiced_amount >= amount)",
+            name="ck_open_item_invoiced_range",
+        ),
     )
     kind: Mapped[str] = mapped_column(String(2), nullable=False)
     customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"), index=True)
@@ -42,6 +47,9 @@ class OpenItem(IdMixin, TenantMixin, Base):
     due_date: Mapped[date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     settled_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"))
+    # Invoiced so far (same sign as amount). Red-letter invoices link to negative (return) items.
+    invoiced_amount: Mapped[Decimal] = mapped_column(Money, nullable=False, default=Decimal("0"),
+                                                     server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -69,6 +77,15 @@ class Payment(IdMixin, TenantMixin, Base):
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     idempotency_key: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Void (作废): the record is kept; it stops counting toward balances from void_date on.
+    void_date: Mapped[date | None] = mapped_column(Date)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    void_reason: Mapped[str | None] = mapped_column(String(300))
+
+    @property
+    def is_voided(self) -> bool:
+        return self.voided_at is not None
 
 
 class Allocation(IdMixin, TenantMixin, Base):
@@ -87,3 +104,55 @@ class Allocation(IdMixin, TenantMixin, Base):
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Set when the source payment is voided; reversed allocations no longer settle the item.
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Invoice(IdMixin, TenantMixin, Base):
+    """VAT invoice record for operational tracking (not a tax filing system).
+
+    direction=out: issued to a customer (销项, against AR items); direction=in: received from a supplier (进项, AP items).
+    total_amount is tax-inclusive (价税合计) and signed: negative = red-letter invoice (红字发票) against return credits.
+    """
+    __tablename__ = "invoices"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "doc_no", name="uq_invoice_doc_no"),
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_invoice_idem"),
+        CheckConstraint("direction IN ('out','in')", name="ck_invoice_direction"),
+        CheckConstraint(
+            "(direction = 'out' AND customer_id IS NOT NULL AND supplier_id IS NULL) OR "
+            "(direction = 'in' AND supplier_id IS NOT NULL AND customer_id IS NULL)",
+            name="ck_invoice_party",
+        ),
+        CheckConstraint("total_amount <> 0", name="ck_invoice_total_nonzero"),
+        CheckConstraint("total_amount = amount + tax_amount", name="ck_invoice_tax_split"),
+        Index("uq_invoice_number_valid", "tenant_id", "direction", "supplier_id", "invoice_no", unique=True,
+              postgresql_where=text("voided_at IS NULL"), postgresql_nulls_not_distinct=True),
+    )
+    doc_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    direction: Mapped[str] = mapped_column(String(3), nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("suppliers.id"), index=True)
+    invoice_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    invoice_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
+    tax_rate: Mapped[Decimal] = mapped_column(Price, nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)  # 价税合计
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)  # 不含税金额
+    tax_amount: Mapped[Decimal] = mapped_column(Money, nullable=False)  # 税额
+    remark: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    void_reason: Mapped[str | None] = mapped_column(String(300))
+
+
+class InvoiceLine(IdMixin, TenantMixin, Base):
+    """Links an invoice to the AR/AP open item (shipment, receipt or return) it covers."""
+    __tablename__ = "invoice_lines"
+    __table_args__ = (CheckConstraint("amount <> 0", name="ck_invoice_line_nonzero"),)
+    invoice_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("invoices.id"), nullable=False, index=True)
+    item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("open_items.id"), nullable=False, index=True)
+    amount: Mapped[Decimal] = mapped_column(Money, nullable=False)  # signed like the item

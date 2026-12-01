@@ -136,7 +136,7 @@ def _enrich_accounts(ctx: Ctx, items: list[dict]):
         rec, pay = ctx.db.execute(
             select(func.coalesce(func.sum(Payment.amount).filter(Payment.kind == "receipt"), 0),
                    func.coalesce(func.sum(Payment.amount).filter(Payment.kind == "payment"), 0))
-            .where(Payment.tenant_id == ctx.tenant_id, Payment.account_id == i["id"])).one()
+            .where(Payment.tenant_id == ctx.tenant_id, Payment.account_id == i["id"], Payment.voided_at.is_(None))).one()
         i["balance"] = ser(Decimal(i["opening_balance"]) + rec - pay)
 
 

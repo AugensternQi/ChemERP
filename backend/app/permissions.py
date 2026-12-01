@@ -5,7 +5,7 @@ ALL_PERMISSIONS = {
     "purchase:read", "purchase:write", "purchase:approve", "purchase:receive", "purchase:return",
     "sales:read", "sales:read_all", "sales:write", "sales:approve", "sales:ship", "sales:return",
     "inventory:read", "inventory:adjust",
-    "finance:read", "finance:write",
+    "finance:read", "finance:write", "finance:void",
     "cost:view", "credit:override", "audit:view", "user:manage", "dashboard:view",
 }
 

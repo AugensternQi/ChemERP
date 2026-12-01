@@ -1,13 +1,18 @@
-"""AR/AP open items, customer receipts, supplier payments, allocations. See DECISIONS D-07."""
-from datetime import date, timedelta
+"""AR/AP open items, customer receipts, supplier payments, allocations, voids. See DECISIONS D-07, D-10."""
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
 
 from app.deps import Ctx
 from app.models import Allocation, Customer, FinanceAccount, OpenItem, Payment, Supplier
-from app.numbers import ZERO, money
+from app.numbers import ZERO, biz_today, money
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
+
+
+# A payment counts toward balances only while it is not voided.
+PAYMENT_ACTIVE = Payment.voided_at.is_(None)
+ALLOCATION_ACTIVE = Allocation.reversed_at.is_(None)
 
 
 def create_open_item(ctx: Ctx, *, kind: str, customer_id: int | None = None, supplier_id: int | None = None,
@@ -67,6 +72,8 @@ def apply_credit(ctx: Ctx, credit: OpenItem) -> Decimal:
 
 def allocate_payment(ctx: Ctx, payment: Payment, allocations: list[tuple[int, Decimal]] | None) -> Decimal:
     """Apply unallocated payment amount to open items. allocations=None -> automatic oldest-due-first."""
+    if payment.is_voided:
+        raise BizError("该收付款已作废，不能核销", 409)
     kind = "AR" if payment.kind == "receipt" else "AP"
     party_id = payment.customer_id if kind == "AR" else payment.supplier_id
     unallocated = payment.amount - payment.allocated_amount
@@ -155,9 +162,38 @@ def party_balance(ctx: Ctx, kind: str, party_id: int) -> dict:
     paid, unalloc = ctx.db.execute(
         select(func.coalesce(func.sum(Payment.amount), 0),
                func.coalesce(func.sum(Payment.amount - Payment.allocated_amount), 0))
-        .where(Payment.tenant_id == ctx.tenant_id, Payment.kind == pkind, pcol == party_id)
+        .where(Payment.tenant_id == ctx.tenant_id, Payment.kind == pkind, pcol == party_id, PAYMENT_ACTIVE)
     ).one()
     return {
         "billed": money(items_total), "paid": money(paid), "balance": money(Decimal(items_total) - Decimal(paid)),
         "open_items_outstanding": money(outstanding), "unallocated_payments": money(unalloc),
     }
+
+
+def void_payment(ctx: Ctx, payment_id: int, reason: str) -> Payment:
+    """作废 a receipt/payment. The record is kept; its allocations are reversed (items re-opened) and it no longer
+    counts toward balances. Statements show the void as a separate line on the void date."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise BizError("请填写作废原因")
+    pay = get_owned(ctx, Payment, payment_id, "收付款单", lock=True)
+    if pay.is_voided:
+        raise BizError("该单据已作废", 409)
+    allocs = ctx.db.execute(
+        select(Allocation).where(Allocation.payment_id == pay.id, Allocation.tenant_id == ctx.tenant_id,
+                                 ALLOCATION_ACTIVE).order_by(Allocation.item_id).with_for_update()
+    ).scalars().all()
+    now = datetime.now(timezone.utc)
+    reversed_total = ZERO
+    for a in allocs:
+        item = ctx.db.execute(select(OpenItem).where(OpenItem.id == a.item_id).with_for_update()
+                              .execution_options(populate_existing=True)).scalar_one()
+        item.settled_amount -= a.amount
+        a.reversed_at = now
+        reversed_total += a.amount
+    pay.allocated_amount = ZERO
+    pay.voided_at, pay.voided_by, pay.void_date, pay.void_reason = now, ctx.user.id, biz_today(), reason
+    label = "收款" if pay.kind == "receipt" else "付款"
+    audit(ctx, "void", "payment", pay.id, f"作废{label} ¥{pay.amount}，撤销核销 ¥{reversed_total}。原因：{reason}",
+          pay.doc_no, detail={"reason": reason, "reversed_allocations": len(allocs)})
+    return pay

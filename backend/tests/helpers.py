@@ -94,15 +94,16 @@ def check_invariants(tenant_id: int):
         # 3. item settled amounts equal their allocations
         bad = db.execute(text("""
             SELECT i.id FROM open_items i
-            LEFT JOIN (SELECT item_id, SUM(amount) s FROM allocations GROUP BY 1) a ON a.item_id=i.id
-            LEFT JOIN (SELECT credit_item_id, SUM(amount) s FROM allocations WHERE credit_item_id IS NOT NULL GROUP BY 1) c
+            LEFT JOIN (SELECT item_id, SUM(amount) s FROM allocations WHERE reversed_at IS NULL GROUP BY 1) a ON a.item_id=i.id
+            LEFT JOIN (SELECT credit_item_id, SUM(amount) s FROM allocations
+                       WHERE credit_item_id IS NOT NULL AND reversed_at IS NULL GROUP BY 1) c
               ON c.credit_item_id=i.id
             WHERE i.tenant_id=:t AND i.settled_amount <> COALESCE(a.s,0) - COALESCE(c.s,0)"""), {"t": tenant_id}).all()
         assert not bad, f"open item settled mismatch: {bad}"
         # 4. payment allocated amounts equal their allocations
         bad = db.execute(text("""
             SELECT p.id FROM payments p LEFT JOIN (SELECT payment_id, SUM(amount) s FROM allocations
-              WHERE payment_id IS NOT NULL GROUP BY 1) a ON a.payment_id=p.id
+              WHERE payment_id IS NOT NULL AND reversed_at IS NULL GROUP BY 1) a ON a.payment_id=p.id
             WHERE p.tenant_id=:t AND p.allocated_amount <> COALESCE(a.s,0)"""), {"t": tenant_id}).all()
         assert not bad, f"payment allocation mismatch: {bad}"
         # 5. per-party: items - payments == outstanding - unallocated
@@ -110,14 +111,26 @@ def check_invariants(tenant_id: int):
             rows = db.execute(text(f"""
                 SELECT x.pid, COALESCE(i.amt,0) - COALESCE(p.amt,0), COALESCE(i.os,0) - COALESCE(p.un,0)
                 FROM (SELECT {col} pid FROM open_items WHERE tenant_id=:t AND kind=:k
-                      UNION SELECT {col} FROM payments WHERE tenant_id=:t AND kind=:pk) x
+                      UNION SELECT {col} FROM payments WHERE tenant_id=:t AND kind=:pk AND voided_at IS NULL) x
                 LEFT JOIN (SELECT {col} pid, SUM(amount) amt, SUM(amount-settled_amount) os FROM open_items
                            WHERE tenant_id=:t AND kind=:k GROUP BY 1) i ON i.pid=x.pid
                 LEFT JOIN (SELECT {col} pid, SUM(amount) amt, SUM(amount-allocated_amount) un FROM payments
-                           WHERE tenant_id=:t AND kind=:pk GROUP BY 1) p ON p.pid=x.pid"""),
+                           WHERE tenant_id=:t AND kind=:pk AND voided_at IS NULL GROUP BY 1) p ON p.pid=x.pid"""),
                 {"t": tenant_id, "k": kind, "pk": pk}).all()
             for pid, b1, b2 in rows:
                 assert b1 == b2, f"{kind} party {pid}: balance {b1} != outstanding-unallocated {b2}"
+        # 5b. voided payments carry no active allocations
+        assert not db.execute(text("""SELECT p.id FROM payments p JOIN allocations a ON a.payment_id=p.id
+            WHERE p.tenant_id=:t AND p.voided_at IS NOT NULL AND a.reversed_at IS NULL"""), {"t": tenant_id}).all()
+        # 5c. invoiced amounts equal valid invoice lines; invoice totals equal their lines
+        bad = db.execute(text("""
+            SELECT i.id FROM open_items i LEFT JOIN (SELECT l.item_id, SUM(l.amount) s FROM invoice_lines l
+              JOIN invoices v ON v.id=l.invoice_id WHERE v.voided_at IS NULL GROUP BY 1) x ON x.item_id=i.id
+            WHERE i.tenant_id=:t AND i.invoiced_amount <> COALESCE(x.s,0)"""), {"t": tenant_id}).all()
+        assert not bad, f"invoiced mismatch: {bad}"
+        bad = db.execute(text("""SELECT v.id FROM invoices v JOIN (SELECT invoice_id, SUM(amount) s FROM invoice_lines
+            GROUP BY 1) l ON l.invoice_id=v.id WHERE v.tenant_id=:t AND v.total_amount <> l.s"""), {"t": tenant_id}).all()
+        assert not bad, f"invoice total mismatch: {bad}"
         # 6. order line fulfilment counters equal posted document lines
         bad = db.execute(text("""
             SELECT l.id FROM sales_order_lines l LEFT JOIN (SELECT order_line_id, SUM(qty) q FROM sales_shipment_lines

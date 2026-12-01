@@ -238,7 +238,9 @@ def order_profit(ctx: Ctx, so: SalesOrder) -> dict:
         select(func.coalesce(func.sum(OpenItem.amount - OpenItem.settled_amount), 0)).where(*item_scope)).scalar_one()
     received = ctx.db.execute(
         select(func.coalesce(func.sum(Allocation.amount), 0)).join(OpenItem, OpenItem.id == Allocation.item_id)
-        .where(*item_scope, Allocation.payment_id.is_not(None))).scalar_one()
+        .where(*item_scope, Allocation.payment_id.is_not(None), Allocation.reversed_at.is_(None))).scalar_one()
+    invoiced = ctx.db.execute(
+        select(func.coalesce(func.sum(OpenItem.invoiced_amount), 0)).where(*item_scope)).scalar_one()
     revenue = money(D(ship_amt) - D(ret_amt))
     cost = money(D(ship_cost) - D(ret_cost))
     profit = revenue - cost
@@ -253,6 +255,7 @@ def order_profit(ctx: Ctx, so: SalesOrder) -> dict:
         "shipped_amount": money(ship_amt), "returned_amount": money(ret_amt), "revenue": revenue,
         "cost": cost, "gross_profit": money(profit), "margin": None if margin is None else round(margin, 4),
         "received_amount": money(received), "outstanding_amount": money(outstanding),
+        "invoiced_amount": money(invoiced), "uninvoiced_amount": money(revenue - D(invoiced)),
         "low_margin": (margin is not None and margin < threshold) or (exp_margin is not None and exp_margin < threshold),
         "low_margin_threshold": threshold,
     }

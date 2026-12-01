@@ -74,7 +74,8 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
         items = db.execute(select(func.coalesce(func.sum(OpenItem.amount), 0))
                            .where(OpenItem.tenant_id == tid, OpenItem.kind == kind)).scalar_one()
         paid = db.execute(select(func.coalesce(func.sum(Payment.amount), 0))
-                          .where(Payment.tenant_id == tid, Payment.kind == ("receipt" if kind == "AR" else "payment"))
+                          .where(Payment.tenant_id == tid, Payment.voided_at.is_(None),
+                                 Payment.kind == ("receipt" if kind == "AR" else "payment"))
                           ).scalar_one()
         return money(Decimal(items) - Decimal(paid))
 
@@ -137,6 +138,8 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
     if ctx.can("audit:view"):
         acts = [row(a) for a in db.execute(select(AuditLog).where(AuditLog.tenant_id == tid)
                                            .order_by(AuditLog.id.desc()).limit(10)).scalars()]
+    uninvoiced = db.execute(select(func.coalesce(func.sum(OpenItem.amount - OpenItem.invoiced_amount), 0))
+                            .where(OpenItem.tenant_id == tid, OpenItem.kind == "AR")).scalar_one()
     kpi = {"sales_month": ser(money(rev_m)), "sales_30d": ser(money(rev_30)), "pending_sales_orders": so_pending, "draft_sales_orders": so_draft,
            "pending_purchase_orders": po_pending}
     if show_cost:
@@ -145,7 +148,8 @@ def dashboard(ctx: Ctx = Depends(require("dashboard:view"))):
                     "inventory_value": ser(money(inv_value))})
     if show_fin:
         kpi.update({"receivable": ser(balance("AR")), "payable": ser(balance("AP")),
-                    "overdue_receivable": ser(money(overdue[0])), "overdue_count": overdue[1]})
+                    "overdue_receivable": ser(money(overdue[0])), "overdue_count": overdue[1],
+                    "uninvoiced_sales": ser(money(uninvoiced))})
     return {"kpi": kpi, "trend": trend, "top_customers": top_customers, "alerts": alerts, "activities": acts}
 
 
