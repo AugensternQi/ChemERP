@@ -129,6 +129,25 @@ Status legend: **Decided** = engineering decision; **Provisional** = business as
 - **Provisional:** input VAT on purchases is assumed deductible at the product's rate; late landed cost is stated ex-VAT at
   the freight rate. This is management reporting, not tax accounting.
 
+## Inventory control (D-20)
+- **Decided — Batch master** (`inventory_batches`) per product + batch number, created automatically on the first inbound
+  posting of the batch; receipts may set production/expiry dates (expiry defaults to production date + product shelf life).
+- **Decided — Holds & expiry:** held (冻结) or expired batches cannot be sales-shipped (explicitly or by auto-pick); they can
+  be transferred, counted, adjusted or returned to the supplier. Hold/release requires a reason and is audited.
+- **Decided — Auto-pick is FEFO:** this line's reserved batches first, then earliest expiry, then first-in date.
+- **Decided — Hard reservations (锁库)** per sales line, warehouse and optional batch. Other lines' shipments, transfers and
+  purchase returns may not reduce stock below active reservations (checked under the balance-row locks). Shipments of the
+  line consume its reservations; order completion/close/cancel/unapprove releases them. Counts and damage adjustments may
+  still reduce stock below reservations (physical reality wins); the reservation then shows as uncovered.
+- **Provisional — Sales-linked purchase allocation:** receiving a PO linked to a sales order (non-direct) automatically
+  reserves the received batch for the linked sales line, capped at the line's open quantity.
+- **Decided — Transfers (DB)** post out/in at the batch's current cost (value preserved; invariant checked); the virtual
+  warehouse is excluded. **Counts (PD)** snapshot book quantities on creation; on posting, differences are computed
+  against the book quantity at posting time (movements during counting are not lost) and posted as 盘盈/盘亏 at the batch
+  cost (fallback: average cost, then reference purchase price).
+- **Decided — Multi-row balance locks are taken in id order** (deadlock avoidance); purchase receipts of sales-linked POs
+  lock PO → sales order → balances.
+
 ## Sales controls
 - **Provisional — Credit limit** (0 = unlimited). On approval, exposure = AR balance + unshipped approved orders + this order.
   Exceeding requires `credit:override` (总经理/管理员) and is written to the audit log.

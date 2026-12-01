@@ -173,6 +173,12 @@ def check_invariants(tenant_id: int):
         assert not q("""SELECT l.id FROM cost_adjustment_lines l LEFT JOIN inventory_movements m
               ON m.source_type='cost_adjustment' AND m.source_line_id=l.id
             WHERE l.tenant_id=:t AND l.inventory_amount <> COALESCE(m.amount,0)""")
+        # 8b. transfers move value without creating or losing any; reservations stay within bounds
+        assert not q("""SELECT source_id FROM inventory_movements WHERE tenant_id=:t
+            AND source_type IN ('stock_transfer_out','stock_transfer_in') GROUP BY source_id
+            HAVING SUM(amount) <> 0 OR SUM(qty) <> 0""")
+        assert not q("""SELECT r.id FROM stock_reservations r JOIN sales_order_lines l ON l.id=r.sales_order_line_id
+            WHERE r.tenant_id=:t AND r.released_at IS NULL AND r.consumed_qty >= r.qty""")
         # 9. nothing remains in a virtual (direct-ship) warehouse
         assert not q("""SELECT b.id FROM inventory_balances b JOIN warehouses w ON w.id=b.warehouse_id
             WHERE b.tenant_id=:t AND w.is_virtual AND (b.qty <> 0 OR b.amount <> 0)""")

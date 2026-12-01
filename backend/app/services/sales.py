@@ -8,7 +8,7 @@ from app.models import (Allocation, Customer, OpenItem, Product, SalesOrder, Sal
                         SalesReturnLine, SalesShipment, SalesShipmentLine, Tenant, User, Warehouse)
 from app.numbers import ZERO, D, biz_today, line_amount, money, price, qty as q4
 from app.schemas.trade import ReturnIn, SalesOrderIn, ShipmentIn
-from app.services import finance, inventory
+from app.services import finance, inventory, stock
 from app.services.charges import post_charges, post_customer_charges
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
 from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
@@ -118,6 +118,8 @@ def transition(ctx: Ctx, so_id: int, action: str) -> SalesOrder:
                 audit(ctx, "credit_override", "sales_order", so.id,
                       f"超信用额度审核：额度 ¥{cust.credit_limit}，占用 ¥{exposure}", so.doc_no)
         so.approved_by, so.approved_at = ctx.user.id, datetime.now(timezone.utc)
+    if action in ("unapprove", "cancel", "close"):
+        stock.release_for_order(ctx, so, f"订单{label}")
     so.status = dst
     audit(ctx, action, "sales_order", so.id, f"{label}销售订单", so.doc_no)
     return so
@@ -153,7 +155,7 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None,
         check_tolerance(ol.qty, ol.shipped_qty, qty, tol.over, "出库", f"第{ol.line_no}行")
         settle = settle_qty_for(li, qty, tol, f"第{ol.line_no}行")
         batch = (li.batch_no or "").strip()
-        picks = [(batch, qty)] if batch else inventory.fifo_allocate(ctx, wh.id, ol.product_id, qty)
+        picks = stock.allocate_for_sale(ctx, wh.id, ol, qty, d, batch or None)
         # split settled quantity and value across batch picks; last pick takes the remainders
         settles, acc = [], ZERO
         for k, (_, bq) in enumerate(picks):
@@ -175,6 +177,7 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None,
             cost += sl.cost_amount
         ol.settled_qty += settle
         ol.shipped_qty += qty
+        stock.consume(ctx, ol, wh.id, picks)
     sh.total_amount, sh.cost_amount = money(total), money(cost)
     charges = post_charges(ctx, doc_type="sales_shipment", doc=sh, charges=data.charges, default_supplier_id=None,
                            order_id=None, order_doc_no=so.doc_no, biz_date=d)
@@ -186,6 +189,8 @@ def ship(ctx: Ctx, so_id: int, data: ShipmentIn, idem: str | None,
                              source_id=sh.id, doc_no=sh.doc_no, order_id=so.id, order_doc_no=so.doc_no,
                              biz_date=d, terms_days=cust.payment_terms_days, amount=total)
     so.status = fulfil_status(so.lines, "shipped_qty")
+    if so.status == "completed":
+        stock.release_for_order(ctx, so, "订单已完成")
     audit(ctx, "post", "sales_shipment", sh.id, f"销售出库 {cust.name} ¥{sh.total_amount}（订单 {so.doc_no}）",
           sh.doc_no)
     return sh, True

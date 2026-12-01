@@ -10,6 +10,7 @@ export const ORDER_STATUS: Record<string, { label: string; color: string }> = {
 export const MOVE_TYPE_COLORS: Record<string, string> = {
   purchase_in: 'green', sales_return_in: 'cyan', adjust_in: 'lime',
   sales_out: 'blue', purchase_return_out: 'orange', adjust_out: 'gold',
+  transfer_in: 'geekblue', transfer_out: 'geekblue', count_in: 'lime', count_out: 'volcano', cost_adjust: 'purple',
 }
 
 export const ROLE_COLORS: Record<string, string> = {

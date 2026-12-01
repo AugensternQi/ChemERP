@@ -7,7 +7,7 @@ from app.models import (PurchaseOrder, PurchaseOrderLine, PurchaseReceipt, Purch
                         PurchaseReturnLine, Supplier, Warehouse)
 from app.numbers import ZERO, biz_today, line_amount, money, qty as q4
 from app.schemas.trade import PurchaseOrderIn, ReceiptIn, ReturnIn
-from app.services import finance, inventory
+from app.services import finance, inventory, stock
 from app.services.charges import allocate_to_lines, post_charges
 from app.services.common import BizError, audit, find_by_idem, get_owned, next_doc_no
 from app.services.trade_common import (build_line_values, check_products, check_tolerance, fulfil_status,
@@ -81,6 +81,11 @@ def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None,
     if wh.is_virtual and not allow_virtual:
         raise BizError("虚拟仓（直发在途）不能直接入库，请使用直发确认", 409)
     sup = ctx.db.get(Supplier, po.supplier_id)
+    # 以销定采: lock the linked sales order now (order rows before balance rows) to allocate arrivals to it
+    linked_so = None
+    if po.sales_order_id and not wh.is_virtual:
+        from app.models import SalesOrder
+        linked_so = get_owned(ctx, SalesOrder, po.sales_order_id, "销售订单", lock=True)
     tol = tolerance(ctx, "receipt")
     lines_by_id = {l.id: l for l in po.lines}
     d = data.biz_date or biz_today()
@@ -114,10 +119,21 @@ def receive(ctx: Ctx, po_id: int, data: ReceiptIn, idem: str | None,
     for (rl, _), share in zip(built, allocate_to_lines(charges, [b[0] for b in built])):
         rl.charge_amount = share
     rc.charge_amount = money(sum((c.amount for c in charges), ZERO))
+    dates = {li.order_line_id: li for li in data.lines}
     for rl, ol in built:
         inventory.post_in(ctx, warehouse_id=wh.id, product_id=ol.product_id, batch_no=rl.batch_no, qty=rl.qty,
                           amount=rl.amount + rl.charge_amount, move_type="purchase_in", source_type="purchase_receipt",
                           source_id=rc.id, source_line_id=rl.id, doc_no=rc.doc_no, biz_date=d, partner_name=sup.name)
+        li = dates.get(ol.id)
+        stock.ensure_batch(ctx, ol.product_id, rl.batch_no, supplier_id=po.supplier_id,
+                           mfg_date=getattr(li, "mfg_date", None), expiry_date=getattr(li, "expiry_date", None))
+    if linked_so is not None and linked_so.status in ("approved", "partial"):
+        so_lines = {l.id: l for l in linked_so.lines}
+        for rl, ol in built:
+            sl = so_lines.get(ol.sales_order_line_id)
+            if sl is not None:  # allocate arrivals of sales-linked purchases to their sales order line (锁库)
+                stock.reserve(ctx, linked_so, sl, wh.id, rl.batch_no, rl.qty, source="po_receipt",
+                              receipt_line_id=rl.id, remark=f"采购入库 {rc.doc_no}", cap=True)
     rc.total_amount = money(total)
     finance.create_open_item(ctx, kind="AP", supplier_id=po.supplier_id, source_type="purchase_receipt",
                              source_id=rc.id, doc_no=rc.doc_no, order_id=po.id, order_doc_no=po.doc_no,
@@ -169,6 +185,7 @@ def return_goods(ctx: Ctx, receipt_id: int, data: ReturnIn, idem: str | None) ->
                                  source_type="purchase_return", source_id=rt.id, source_line_id=rtl.id,
                                  doc_no=rt.doc_no, biz_date=d, partner_name=sup.name)
         rtl.cost_amount = -mov.amount
+        stock.check_reservations_intact(ctx, rc.warehouse_id, rl.product_id)
         rl.returned_qty += qty
         olines[rl.order_line_id].returned_qty += qty
         total += amt

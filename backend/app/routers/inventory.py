@@ -58,6 +58,19 @@ def stock_summary(q: str | None = None, warehouse_id: int | None = None, only_in
     ids = [p.id for p, _, _ in rows]
     reserved = _open_qty(ctx, SalesOrderLine, SalesOrder, SalesOrderLine.shipped_qty, ids)
     transit = _open_qty(ctx, PurchaseOrderLine, PurchaseOrder, PurchaseOrderLine.received_qty, ids)
+    from app.models import InventoryBatch, StockReservation
+    locked = {k: Decimal(v) for k, v in ctx.db.execute(
+        select(StockReservation.product_id, func.sum(StockReservation.qty - StockReservation.consumed_qty))
+        .where(StockReservation.tenant_id == ctx.tenant_id, StockReservation.released_at.is_(None),
+               StockReservation.product_id.in_(ids) if ids else False)
+        .group_by(StockReservation.product_id)).all()}
+    held = {k: Decimal(v) for k, v in ctx.db.execute(
+        select(InventoryBalance.product_id, func.sum(InventoryBalance.qty))
+        .join(InventoryBatch, (InventoryBatch.product_id == InventoryBalance.product_id)
+              & (InventoryBatch.batch_no == InventoryBalance.batch_no) & (InventoryBatch.tenant_id == InventoryBalance.tenant_id))
+        .where(InventoryBalance.tenant_id == ctx.tenant_id, InventoryBatch.status == "hold",
+               InventoryBalance.product_id.in_(ids) if ids else False)
+        .group_by(InventoryBalance.product_id)).all()}
     show_cost = ctx.can("cost:view")
     items = []
     for p, qty, amount in rows:
@@ -66,7 +79,8 @@ def stock_summary(q: str | None = None, warehouse_id: int | None = None, only_in
         it = {"product_id": p.id, "code": p.code, "name": p.name, "cas_no": p.cas_no, "spec": p.spec,
               "grade": p.grade, "brand": p.brand, "unit": p.base_unit, "package_unit": p.package_unit,
               "package_size": p.package_size, "min_stock": p.min_stock, "qty": qty, "reserved": res,
-              "available": qty - res, "in_transit": transit.get(p.id, Decimal(0)),
+              "available": qty - res - held.get(p.id, Decimal(0)), "in_transit": transit.get(p.id, Decimal(0)),
+              "locked": locked.get(p.id, Decimal(0)), "held": held.get(p.id, Decimal(0)),
               "low": p.min_stock is not None and qty < p.min_stock}
         if show_cost:
             it["amount"] = amount

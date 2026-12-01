@@ -24,8 +24,10 @@ const MENU: Item[] = [
     { key: '/purchase/orders', label: '采购订单' }, { key: '/purchase/receipts', label: '采购入库单' },
     { key: '/purchase/returns', label: '采购退货单' }, { key: '/purchase/cost-adjustments', label: '费用补录单', perm: 'charge:write' }] },
   { key: 'inventory', label: '库存管理', icon: <DatabaseOutlined />, perm: 'inventory:read', children: [
-    { key: '/inventory', label: '库存查询' }, { key: '/inventory/movements', label: '库存流水' },
-    { key: '/inventory/adjustments', label: '库存调整' }] },
+    { key: '/inventory', label: '库存查询' }, { key: '/inventory/batches', label: '批次管理' },
+    { key: '/inventory/trace', label: '批次追溯' }, { key: '/inventory/reservations', label: '锁库记录' },
+    { key: '/inventory/transfers', label: '库存调拨' }, { key: '/inventory/counts', label: '库存盘点' },
+    { key: '/inventory/movements', label: '库存流水' }, { key: '/inventory/adjustments', label: '库存调整' }] },
   { key: 'finance', label: '财务结算', icon: <BankOutlined />, perm: 'finance:read', children: [
     { key: '/finance/receivables', label: '应收账款' }, { key: '/finance/payables', label: '应付账款' },
     { key: '/finance/receipts', label: '收款单' }, { key: '/finance/payments', label: '付款单' },

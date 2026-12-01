@@ -38,6 +38,8 @@ class FulfilLineIn(BaseModel):
     qty: Decimal = Field(gt=0, max_digits=18, decimal_places=4)
     settle_qty: Decimal | None = Field(default=None, gt=0, max_digits=18, decimal_places=4)
     batch_no: str | None = Field(default=None, max_length=60)
+    mfg_date: date | None = None      # receipts: production date of the batch
+    expiry_date: date | None = None   # receipts: expiry (default: mfg_date + product shelf life)
 
 
 class ChargeIn(BaseModel):

@@ -29,6 +29,12 @@ const AuditLogs = L(() => import('./pages/system'), 'AuditLogs')
 const Settings = L(() => import('./pages/system'), 'Settings')
 const DataImports = L(() => import('./pages/system/imports'))
 const Demand = L(() => import('./pages/trade/demand'))
+const Batches = L(() => import('./pages/inventory/stock'), 'Batches')
+const Transfers = L(() => import('./pages/inventory/stock'), 'Transfers')
+const Counts = L(() => import('./pages/inventory/stock'), 'Counts')
+const CountDetail = L(() => import('./pages/inventory/stock'), 'CountDetail')
+const Reservations = L(() => import('./pages/inventory/stock'), 'Reservations')
+const Trace = L(() => import('./pages/inventory/stock'), 'Trace')
 const CostAdjustments = L(() => import('./pages/trade/lists'), 'CostAdjustments')
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -69,6 +75,12 @@ export default function App() {
         <Route path="inventory" element={<Stock />} />
         <Route path="inventory/movements" element={<Movements />} />
         <Route path="inventory/adjustments" element={<Adjustments />} />
+        <Route path="inventory/batches" element={<Batches />} />
+        <Route path="inventory/transfers" element={<Transfers />} />
+        <Route path="inventory/counts" element={<Counts />} />
+        <Route path="inventory/counts/:id" element={<CountDetail />} />
+        <Route path="inventory/reservations" element={<Reservations />} />
+        <Route path="inventory/trace" element={<Trace />} />
         <Route path="finance/receivables" element={<PartyBalances kind="AR" key="ar" />} />
         <Route path="finance/payables" element={<PartyBalances kind="AP" key="ap" />} />
         <Route path="finance/receipts" element={<Payments kind="AR" key="rec" />} />

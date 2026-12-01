@@ -73,7 +73,8 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
     try {
       // inputs are in the order line's unit; the API takes base-unit quantities
       const body = { ...v, biz_date: toApiDate(v.biz_date), lines: lines.map((r) => ({
-        order_line_id: r.id, qty: mul(r.input, r.unit_factor, 4), settle_qty: r.settle ? mul(r.settle, r.unit_factor, 4) : undefined, batch_no: r.batch_no })),
+        order_line_id: r.id, qty: mul(r.input, r.unit_factor, 4), settle_qty: r.settle ? mul(r.settle, r.unit_factor, 4) : undefined, batch_no: r.batch_no,
+        mfg_date: toApiDate(r.mfg_date), expiry_date: toApiDate(r.expiry_date) })),
         charges: chg.map((c) => ({ charge_type: c.charge_type, amount: c.amount, supplier_id: c.supplier_id, allocate_by: c.allocate_by })),
         ...(kind === 'sales' ? { customer_charges: customerPayload(custCharges) } : {}) }
       const url = kind === 'sales' ? `/sales-orders/${order.id}/shipments` : `/purchase-orders/${order.id}/receipts`
@@ -118,7 +119,13 @@ export function FulfilModal({ kind, order, open, onClose }: { kind: Kind; order:
             <Input size="small" value={r.settle} placeholder={r.input || '同实发'} status={!decOk(r.settle) ? 'error' : undefined} suffix={<span className="muted small">{r.unit}</span>}
               onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, settle: e.target.value.trim() } : x)))} />) },
           { title: '批号', width: 230, render: (_, r) => kind === 'purchase'
-            ? <Input size="small" placeholder="供应商批号/入库批号" value={r.batch_no} onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: e.target.value.trim() || undefined } : x)))} />
+            ? <div>
+                <Input size="small" placeholder="供应商批号/入库批号" value={r.batch_no} onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: e.target.value.trim() || undefined } : x)))} />
+                {r.batch_no && <Space size={4} style={{ marginTop: 4 }}>
+                  <DatePicker size="small" placeholder="生产日期" style={{ width: 110 }} value={r.mfg_date} onChange={(d) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, mfg_date: d } : x)))} />
+                  <DatePicker size="small" placeholder="有效期至" style={{ width: 110 }} value={r.expiry_date} onChange={(d) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, expiry_date: d } : x)))} />
+                </Space>}
+              </div>
             : <BatchSelect productId={r.product_id} warehouseId={wh} value={r.batch_no} onChange={(b) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, batch_no: b } : x)))} /> },
         ]} />
       <div className="charges-box">

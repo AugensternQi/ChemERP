@@ -42,6 +42,9 @@ def post_in(ctx: Ctx, *, warehouse_id: int, product_id: int, batch_no: str, qty:
     if qty <= 0:
         raise BizError("入库数量必须大于0")
     amount = money(amount)
+    if batch_no:
+        from app.services.stock import ensure_batch
+        ensure_batch(ctx, product_id, batch_no)
     bal = _lock_balance(ctx, warehouse_id, product_id, batch_no, create=True)
     if bal.qty == 0:
         bal.first_in_date = biz_date
@@ -114,10 +117,12 @@ def fifo_allocate(ctx: Ctx, warehouse_id: int, product_id: int, qty: Decimal) ->
         select(InventoryBalance)
         .where(InventoryBalance.tenant_id == ctx.tenant_id, InventoryBalance.warehouse_id == warehouse_id,
                InventoryBalance.product_id == product_id, InventoryBalance.qty > 0)
-        .order_by(InventoryBalance.first_in_date.asc().nulls_first(), InventoryBalance.id)
+        .order_by(InventoryBalance.id)  # lock in id order (deadlock-free with other multi-row locks)
         .with_for_update()
         .execution_options(populate_existing=True)
     ).scalars().all()
+    from datetime import date as _date
+    rows = sorted(rows, key=lambda r: (r.first_in_date or _date.min, r.id))
     remaining, picks = qty, []
     for r in rows:
         if remaining <= 0:

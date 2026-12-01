@@ -11,6 +11,7 @@ import { fmtDate, fmtDateTime } from '../../utils/date'
 import { FulfilModal, ReturnModal } from './FulfilModals'
 import { DirectShipModal, LinkedPOs, ProcurementModal } from './procurement'
 import { CostAdjustModal } from './CostAdjustModal'
+import { ReserveModal } from '../inventory/stock'
 import { KIND, type Kind } from './OrderForm'
 
 export default function OrderDetail({ kind }: { kind: Kind }) {
@@ -24,6 +25,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
   const [directOpen, setDirectOpen] = useState(false)
   const [retDoc, setRetDoc] = useState<any>(null)
   const [adjDoc, setAdjDoc] = useState<any>(null)
+  const [resLine, setResLine] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   const { data: o, isLoading } = useQuery({ queryKey: [K.api, id], queryFn: async () => (await http.get(`${K.api}/${id}`)).data })
   if (isLoading || !o) return <Skeleton active />
@@ -122,6 +124,7 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
             { title: '已退货', dataIndex: 'returned_qty', align: 'right', render: (v) => (cmp(v, 0) > 0 ? <span className="warn-text"><Qty v={v} /></span> : <span className="muted">0</span>) },
             { title: '执行进度', width: 140, render: (_, l) => <Progress size="small" percent={Math.min(100, Number(div(l[done], l.qty, 4)) * 100)} format={(n) => `${Math.round(n ?? 0)}%`} /> },
             { title: '备注', dataIndex: 'remark' },
+            ...(isSales && ['approved', 'partial'].includes(o.status) && can('inventory:reserve') ? [{ title: '', key: 'resv', className: 'no-print', render: (_: any, l: any) => cmp(l.shipped_qty, l.qty) < 0 && <a onClick={() => setResLine(l)}>锁库</a> }] : []),
           ]}
           summary={() => (
             <Table.Summary.Row>
@@ -173,14 +176,28 @@ export default function OrderDetail({ kind }: { kind: Kind }) {
               { title: '原因', dataIndex: 'reason' },
               { title: '明细', render: (_, r) => r.lines.map((l: any) => <Tag key={l.id}>{l.product_name} {Number(l.qty)}{l.unit}</Tag>) },
             ]} />) },
+          ...(isSales ? [{ key: 'resv', label: '锁库', children: <OrderReservations soId={o.id} /> }] : []),
         ]} />
       </Card>
       <FulfilModal kind={kind} order={o} open={fulfil} onClose={() => setFulfil(false)} />
       {isSales && procure && <ProcurementModal so={o} open={procure} onClose={() => setProcure(false)} />}
       {!isSales && o.direct_ship && <DirectShipModal po={o} open={directOpen} onClose={() => setDirectOpen(false)} />}
       <ReturnModal kind={kind} doc={retDoc} open={!!retDoc} onClose={() => setRetDoc(null)} />
+      {isSales && <ReserveModal order={o} line={resLine} open={!!resLine} onClose={() => setResLine(null)} />}
       <CostAdjustModal docType={isSales ? 'sales_shipment' : 'purchase_receipt'} doc={adjDoc} open={!!adjDoc} onClose={() => setAdjDoc(null)} />
     </div>
   )
 }
 const l0 = (d: any) => d.lines?.[0] ?? {}
+
+function OrderReservations({ soId }: { soId: number }) {
+  const { data } = useQuery({ queryKey: ['/inventory/reservations', soId], queryFn: async () => (await http.get('/inventory/reservations', { params: { sales_order_id: soId, active: false, page_size: 200 } })).data })
+  if (!data?.items?.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未锁库" />
+  return <Table<any> size="small" rowKey="id" dataSource={data.items} pagination={false} columns={[
+    { title: '商品', dataIndex: 'product_name' }, { title: '仓库', dataIndex: 'warehouse_name' },
+    { title: '批号', dataIndex: 'batch_no', render: (v) => v || '任意批次' },
+    { title: '锁定', dataIndex: 'qty', render: (v, r) => <Qty v={v} unit={r.unit} /> }, { title: '已出库', dataIndex: 'consumed_qty', render: (v) => <Qty v={v} /> },
+    { title: '来源', dataIndex: 'source', render: (v, r) => v === 'po_receipt' ? <Tag color="blue">{r.remark}</Tag> : '手工锁库' },
+    { title: '状态', render: (_, r) => r.active ? <Tag color="green">生效</Tag> : <Tag>已释放{r.release_reason ? `：${r.release_reason}` : ''}</Tag> },
+  ]} />
+}

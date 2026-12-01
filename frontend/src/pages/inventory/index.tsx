@@ -33,7 +33,7 @@ export function Stock() {
   const cost = can('cost:view')
   return (
     <>
-      <PageHeader title="库存查询" sub={<span className="muted small">可用 = 现存 − 已审核未出库（预留）；在途 = 已审核未入库采购</span>}
+      <PageHeader title="库存查询" sub={<span className="muted small">可用 = 现存 − 已审核未出库（预留，含锁库）− 冻结批次；在途 = 已审核未入库采购；不含直发虚拟仓</span>}
         extra={<ImportButton type="opening_stock" />} />
       <ListPage tableKey="stock" url="/inventory/summary" searchPlaceholder="商品名称 / 编码 / CAS"
         params={{ warehouse_id: wh, only_in_stock: inStock || undefined, low_stock: low || undefined }} rowKey="product_id"
@@ -50,6 +50,8 @@ export function Stock() {
           { title: '规格', key: 'spec', render: (_, r) => [r.spec, r.grade, r.brand].filter(Boolean).join(' / ') },
           { title: '现存', dataIndex: 'qty', key: 'qty', align: 'right', render: (v, r) => <div><Qty v={v} unit={r.unit} /><div className="muted small">{packageHint(v, r.package_size, r.package_unit)}</div></div> },
           { title: '预留', dataIndex: 'reserved', key: 'reserved', align: 'right', render: (v) => <Qty v={v} /> },
+          { title: '其中锁库', dataIndex: 'locked', key: 'locked', align: 'right', render: (v) => (cmp(v ?? '0', 0) ? <Qty v={v} /> : <span className="muted">0</span>) },
+          { title: '冻结', dataIndex: 'held', key: 'held', align: 'right', render: (v) => (cmp(v ?? '0', 0) ? <span className="neg"><Qty v={v} /></span> : <span className="muted">0</span>) },
           { title: '可用', dataIndex: 'available', key: 'available', align: 'right', render: (v) => <span className={cmp(v, 0) < 0 ? 'neg' : 'strong'}><Qty v={v} /></span> },
           { title: '在途', dataIndex: 'in_transit', key: 'in_transit', align: 'right', render: (v) => <Qty v={v} /> },
           { title: '安全库存', dataIndex: 'min_stock', key: 'min_stock', align: 'right', render: (v) => <Qty v={v} /> },
@@ -61,7 +63,7 @@ export function Stock() {
       <Drawer open={!!detail} onClose={() => setDetail(null)} size={760} title={detail && `批次库存 · ${detail.name}`}>
         <Table<any> size="small" rowKey="id" dataSource={batches?.items} pagination={false} columns={[
           { title: '仓库', dataIndex: 'warehouse_name' },
-          { title: '批号', dataIndex: 'batch_no', render: (v) => v || <span className="muted">(无批号)</span> },
+          { title: '批号', dataIndex: 'batch_no', render: (v) => v ? <a className="mono" href={`/inventory/trace?product_id=${detail?.product_id}&batch_no=${encodeURIComponent(v)}`}>{v}</a> : <span className="muted">(无批号)</span> },
           { title: '首次入库', dataIndex: 'first_in_date', render: fmtDate },
           { title: '数量', dataIndex: 'qty', align: 'right', render: (v, r) => <Qty v={v} unit={r.unit} /> },
           ...(cost ? [{ title: '金额', dataIndex: 'amount', align: 'right' as const, render: (v: string) => <Money v={v} /> }] : []),
@@ -84,7 +86,7 @@ function MovementTable({ productId }: { productId?: number }) {
       filters={!productId && <Space>
         <WarehouseFilter value={wh} onChange={setWh} />
         <Select allowClear placeholder="全部类型" style={{ width: 130 }} value={type} onChange={setType}
-          options={[['purchase_in', '采购入库'], ['sales_out', '销售出库'], ['purchase_return_out', '采购退货'], ['sales_return_in', '销售退货'], ['adjust_in,adjust_out', '库存调整']].map(([value, label]) => ({ value, label }))} />
+          options={[['purchase_in', '采购入库'], ['sales_out', '销售出库'], ['purchase_return_out', '采购退货'], ['sales_return_in', '销售退货'], ['adjust_in,adjust_out', '库存调整'], ['transfer_in,transfer_out', '调拨'], ['count_in,count_out', '盘点'], ['cost_adjust', '费用补录']].map(([value, label]) => ({ value, label }))} />
         <DatePicker.RangePicker value={range} onChange={setRange} style={{ width: 240 }} />
       </Space>}
       columns={[
